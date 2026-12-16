@@ -2632,14 +2632,201 @@ function soraBrush(sky,preview=false){
     env=o;sync()
   },dispose(){dead=true;stop();window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',sync);media.removeEventListener('change',sync);for(const p of pool)p.el.remove();pool.length=0}}
 }
+// One short-lived response per print, never an idle animation. World coordinates are CSS pixels.
+// The owner supplies the actual visible tile cuts; no lookup of chat DOM or pointer listeners here.
+function printEcho(env,part,sky,preview,group){
+  const {w,H,kind}=env, pi=Math.PI, tau=pi*2
+  const unit=Math.max(12,Math.min(78,w*.071,H*.084))
+  const marks=[]
+  let layer=null,c=null
+  let timer=null, frame=null, last=-Infinity, lastX=0, lastY=0
+  const drag=['lake','palace','fuji','mill'].includes(kind)
+  const span=kind==='jeju'?1660:drag?880:1200
+  const mill=kind==='mill',water=kind==='lake'||kind==='palace'
+  const rx=Math.ceil(unit*(mill?2.12:kind==='forest'?.7:water?1.66:1.46)+5)
+  const ry=Math.ceil(kind==='jeju'?Math.min(H*.148,w*.127)+unit*.3:unit*(water?.48:kind==='busan'?.36:mill?1.05:1.44)+5)
+  const width=Math.min(2*rx,w),height=Math.min(2*ry,H)
+  function stop(){
+    if(timer!==null)window.clearTimeout(timer)
+    if(frame!==null)window.cancelAnimationFrame(frame)
+    frame=timer=null;last=-Infinity;marks.length=0
+    if(layer){layer.remove();group?.clearEcho();layer=c=null}
+  }
+  function trigger(x,y,state,moving,dx,final=false){
+    if(moving!==drag||!part)return
+    const t=performance.now()
+    let a=x,b=y,dir=1
+    if(kind==='lake'||kind==='palace'){
+      a=state.u*w;b=state.v*H+unit*.047
+      dir=Math.sign(dx)||1
+    }else if(kind==='mill'){
+      // Only a real change of rotor angle throws petals, not a radial drag.
+      if(!dx)return
+      dir=Math.sign(dx);a=part.x+part.w*.5;b=part.y+part.h*.5
+    }else if(kind==='fuji'){
+      if(!part.hit(x,y,state))return
+      dir=Math.sign(dx)||1
+    }else if(kind==='plum'){
+      a=part.x+part.w/2;b=part.y+part.h*.79
+    }else if(kind==='jeju'){
+      a=w*.733;b=H*.737
+    }else if(kind==='forest'){
+      const k=Math.min(H*.056,w*.101);a=.216*w+.58*k;b=.866*H+.17*k
+    }else if(kind==='village'){
+      a=.243*w;b=.665*H
+    }else if(kind==='seoul'||kind==='paris'){
+      a=part.x+part.w*.5;b=part.y+part.w*.5
+    }else if(kind==='manhattan'){
+      a=part.x+part.w*.5;b=part.y+part.h*.50
+    }else if(kind==='busan'){
+      a=Math.min(w-unit,Math.max(unit,x));b=part.y+part.h*.5;dir=state.dir
+    }else return
+    if(moving){
+      if(!final&&t-last<(kind==='mill'?155:88))return
+      if(kind!=='mill'&&(final||t-last<300)&&Math.hypot(a-lastX,b-lastY)<unit*(final?.12:.30))return
+      if(t-last>300||Math.hypot(a-lastX,b-lastY)>unit)marks.length=0
+    }else marks.length=0
+    last=t;lastX=a;lastY=b
+    if(marks.length===3)marks.shift()
+    marks.push({x:a,y:b,t,dir,on:state.on??state.sparkle??true})
+    if(frame===null&&timer===null)frame=window.requestAnimationFrame(draw)
+  }
+  function paint(c,m,u){
+    const s=unit,x=m.x,y=m.y,dir=m.dir
+    const warm='#ffdc8b',cool='#b8edff',paper='#fff5de'
+    function ring(a,b,r,ratio,alpha,color){
+      if(alpha<=0||r<=0)return
+      c.globalAlpha=alpha;c.strokeStyle=color;c.lineWidth=Math.max(1,s*.024)
+      c.beginPath();c.ellipse(a,b,r,r*ratio,0,0,tau);c.stroke()
+    }
+    function gleam(a,b,r,alpha,color){
+      if(alpha<=0||r<=0)return
+      c.globalAlpha=alpha;c.fillStyle=color;c.beginPath()
+      c.moveTo(a,b-r);c.lineTo(a+.18*r,b-.16*r);c.lineTo(a+.82*r,b);c.lineTo(a+.18*r,b+.16*r)
+      c.lineTo(a,b+r);c.lineTo(a-.18*r,b+.16*r);c.lineTo(a-.82*r,b);c.lineTo(a-.18*r,b-.16*r);c.fill()
+    }
+    if(kind==='lake'||kind==='palace'){
+      const boat=kind==='lake'
+      for(let i=0;i<3;i++){
+        const p=(u-i*.13)/.74
+        if(p<0||p>=1)continue
+        const r=s*((boat?.22:.10)+(boat?.91:.71)*Math.sqrt(p))
+        ring(x-(boat?dir*s*.19*p:0),y,r,boat?.16:.24,.88*(1-p)**1.5,i===1?cool:paper)
+      }
+      return
+    }
+    if(kind==='mill'||kind==='fuji'){
+      const snow=kind==='fuji',n=snow?5:4
+      for(let j=0;j<n;j++){
+        const p=(u-j*.045)/.8;if(p<0||p>1)continue
+        const z=pi*p,fall=p*p,spin=j*2.31+dir*z*1.42
+        const a=x+s*(snow?dir*(.18+j*.135)*p:dir*(.26+1.55*p)+.15*Math.sin(6*p+j))
+        const b=y+s*(snow?(.56+j*.08)*fall-.27*Math.sin(z):.54*fall+.19*j-.58*Math.sin(z)+.14*Math.sin(7*p+j))
+        const r=Math.max(1.45,s*(snow?.047:.104))
+        c.globalAlpha=Math.min(1,p*10,(1-p)*3);c.fillStyle=snow?'#f5fcff':['#ff91a4','#ffe4a2','#f67579','#ffdee2'][j]
+        c.beginPath();c.ellipse(a,b,r,r*(snow?.91:.28+.36*Math.abs(Math.cos(spin))),spin,0,tau);c.fill()
+      }
+      return
+    }
+    if(kind==='jeju'||kind==='forest'||kind==='village'){
+      const ship=kind==='jeju',village=kind==='village'
+      const k=ship?Math.min(H*.148,w*.127):village?Math.min(.138*H,w*.114):Math.min(H*.056,w*.101)
+      const p=Math.max(0,(u-(ship?.23:.08))/(ship?.77:.92)),power=Math.sin(pi*p)
+      const tint=m.on?warm:cool
+      if(ship){
+        gleam(x,y-k*.99,Math.max(4,s*.24),Math.sin(pi*Math.min(1,u*1.6)),tint)
+        if(p>0)ring(x,y+k*.115,s*(.2+1.02*p),.16,.72*power,tint)
+      }
+      if(p<=0)return
+      if(village){
+        c.globalAlpha=power*.52;c.fillStyle=tint;c.beginPath();c.moveTo(x-.08*k,y-.04*k)
+        c.lineTo(x+.37*k,y-.04*k);c.lineTo(x+.77*k,y+.49*k);c.lineTo(x-.29*k,y+.49*k);c.closePath();c.fill()
+      }
+      for(let i=0;i<9;i++){
+        const v=(p-i*.036)/.712;if(v<=0||v>=1)continue
+        const yy=y+(ship?.15*k:0)+s*(.035+i*(village?.045:.069))
+        const xx=x+s*.22*Math.sin(i*2.39+v*3)
+        if(village)gleam(xx,yy,Math.max(2,s*.065),Math.sin(pi*v),paper)
+        else {c.globalAlpha=.85*Math.sin(pi*v);c.fillStyle=i%3?tint:paper;c.fillRect(xx-s*.22,yy,s*(.57-.037*i),Math.max(1,s*.028))}
+      }
+      return
+    }
+    if(kind==='plum'){
+      for(let i=0;i<5;i++){
+        const v=(u-i*.09)/.64;if(v<=0||v>=1)continue
+        gleam(x+s*(i-2)*.36,y+s*(v*.66+.16*Math.cos(i)),s*.12,Math.sin(pi*v),'#fff1b8')
+      }
+      return
+    }
+    // City lights: a wave runs along the deck, climbs the facade, or leaves the beacon.
+    if(kind==='seoul'||kind==='paris'){
+      for(let i=0;i<3;i++){
+        const v=(u-i*.15)/.70
+        if(v>0&&v<1)ring(x,y,s*(.12+v*.89),1,.8*(1-v),m.on?warm:cool)
+      }
+      return
+    }
+    for(let j=0;j<9;j++){
+      const p=(u-j*.06)/.52;if(p<=0||p>=1)continue
+      const power=Math.sin(pi*p),r=Math.max(2,s*.11)*power
+      if(kind==='busan')gleam(x+dir*(j-4)*s*.32,y-s*.05,r,power,j%2?cool:warm)
+      else if(kind==='manhattan')gleam(x+part.w*(j%2?.21:-.21),y+part.h*(.4-j*.099),r,power,j%2?paper:warm)
+    }
+  }
+  function draw(){
+    frame=null
+    if(document.hidden||!document.hasFocus()||(!group&&!sky.isConnected))return stop()
+    const t=performance.now()
+    while(marks.length&&t-marks[0].t>=span)marks.shift()
+    if(!marks.length)return stop()
+    try{
+      // Keep a single bounded bitmap, even when a wake crosses a splitter.
+      const lastMark=marks[marks.length-1]
+      const box={x:Math.max(0,Math.min(w-width,Math.floor(lastMark.x-rx))),
+        y:Math.max(0,Math.min(H-height,Math.floor(lastMark.y-ry))),w:width,h:height}
+      if(!layer){
+        layer=document.createElement('canvas');layer.dataset.soraEcho=kind;layer.setAttribute('aria-hidden','true')
+        c=fitCanvas(layer,box.w,box.h,mill?35000:56000);if(!c)return stop()
+        if(!group){
+          Object.assign(layer.style,{position:preview?'fixed':'absolute',pointerEvents:'none',inset:'auto',zIndex:preview?'0':'-1',opacity:preview?'1':env.empty?'.91':'.32',width:box.w+'px',height:box.h+'px'})
+          sky.after(layer)
+        }
+      }
+      c.clearRect(0,0,box.w,box.h);c.save();c.translate(-box.x,-box.y)
+      c.beginPath();c.rect(0,0,w,H);c.clip()
+      for(const mark of marks){
+        // Drop old wake samples near the moving crop instead of cutting through an arc.
+        const margin=Math.min(mark.x-box.x,box.x+width-mark.x)
+        if(mark!==lastMark&&(kind==='lake'||kind==='palace')&&margin<unit*1.34)continue
+        paint(c,mark,(t-mark.t)/span)
+      }
+      c.restore()
+      if(group)group.projectEcho(layer,box)
+      else {layer.style.left=box.x+'px';layer.style.top=box.y+'px'}
+      // During rapid rotation a single cadence suffices for a whole cluster of petals.
+      timer=window.setTimeout(()=>{timer=null;frame=window.requestAnimationFrame(draw)},mill?92:72)
+    }catch{stop()}
+  }
+  return {trigger,stop}
+}
+
 // One small, non-interactive bitmap above the print. All geometry is local to this tile.
-const sceneTips=[
+const classicTips=[
   '돛단배를 잡아 호수 위로 옮겨 보세요.', '오두막을 클릭하면 창문 불이 꺼지고 켜집니다.',
   '왼쪽 꽃가지를 클릭하면 꽃잎이 한꺼번에 날립니다.', '남산 타워를 클릭해 조명을 켜고 끄세요.',
   '광안대교를 클릭해 불빛의 진행 방향을 바꾸세요.', '왼쪽 엠파이어스테이트 빌딩을 클릭해 창문 불을 바꿔 보세요.',
   '왼쪽 주황 지붕 집을 클릭해 창문 불을 켜고 끄세요.', '풍차 날개를 잡고 원하는 방향으로 돌려 보세요.',
   '등대를 클릭해 회전하는 불빛을 켜고 끄세요.', '연못의 분홍 연꽃을 드래그해 물 위로 옮겨 보세요.',
   '에펠탑을 클릭해 반짝임을 켜고 끄세요.', '산꼭대기를 드래그해 눈을 쓸어 보세요. 잠시 후 다시 쌓입니다.'
+]
+// One active landmark per print. Short material responses never drive the landmark clock.
+const sceneTips=[
+  '돛단배를 끌면 물살이 번집니다.', '오두막을 클릭하면 물에 불빛이 비칩니다.',
+  '왼쪽 꽃가지를 클릭해 꽃잎과 꽃가루를 날려 보세요.', '남산 타워를 클릭하면 꼭대기에서 빛이 퍼집니다.',
+  '광안대교를 클릭해 불빛의 방향을 바꿔 보세요.', '왼쪽 엠파이어스테이트 빌딩을 클릭하면 빛이 위로 흐릅니다.',
+  '왼쪽 주황 지붕 집을 클릭하면 마당까지 빛이 번집니다.', '풍차 날개를 돌리면 꽃잎이 날립니다.',
+  '등대 불빛을 클릭하면 배가 빛으로 답합니다.', '분홍 연꽃을 끌면 물결이 퍼집니다.',
+  '에펠탑을 클릭해 꼭대기의 빛을 퍼뜨려 보세요.', '산꼭대기를 쓸면 눈가루가 날리고 다시 쌓입니다.'
 ]
 function livingPrint(sky,preview=false,group=null){
   const root=group?document:sky.parentElement,brush=group||soraBrush(sky,preview),media=window.matchMedia('(prefers-reduced-motion: reduce)')
@@ -2649,6 +2836,13 @@ function livingPrint(sky,preview=false,group=null){
   const connected=()=>group?group.connected():sky.isConnected
   const project=()=>group?.project(layer,part&&c?box:null)
   let env,part,state,c,box,press,timer=null,dragTimer=null,lastPaint=-Infinity,raf=null,elapsed=0,start=null,dead=false,awake=false,bound=false
+  let echoes=null
+  function clearEcho(){echoes?.stop();echoes=null}
+  function respond(x,y,moving,dx,final=false){
+    if(!awake||env.echo===false||env.interact===false||!part||media.matches||document.hidden)return
+    echoes??=printEcho(env,part,sky,preview,group)
+    echoes.trigger(x,y,state,moving,dx,final)
+  }
   const options={passive:true,capture:true}
   // Only snow recovery and a user-triggered petal burst use the response clock.
   let response=0
@@ -2702,7 +2896,7 @@ function livingPrint(sky,preview=false,group=null){
     const p=point(e);if(!p)return
     const object=!!part?.hit(p.x,p.y,state)
     press={...p,at:performance.now(),id:e.pointerId,ox:p.x,oy:p.y,object,moved:false}
-    if(object&&part.down){part.down(p.x,p.y,state,now());dirty()}
+    if(object&&part.down){clearEcho();part.down(p.x,p.y,state,now());dirty()}
   }
   function track(e,end){
     if(!press||press.id!==e.pointerId)return
@@ -2713,12 +2907,22 @@ function livingPrint(sky,preview=false,group=null){
     }
     const {x,y}=p,d=press
     if(Math.hypot(x-d.ox,y-d.oy)>4)d.moved=true
-    if(d.object&&d.moved&&part?.move&&(x!==d.x||y!==d.y)){part.move(x,y,state,now());dirty()}
+    if(d.object&&d.moved&&part?.move&&(x!==d.x||y!==d.y)){
+      const angle=state.angle,u=state.u,v=state.v,mark=state.last
+      part.move(x,y,state,now())
+      if(env.kind==='mill'&&state.angle!==angle){
+        const turn=state.angle-angle
+        respond(x,y,true,Math.atan2(Math.sin(turn),Math.cos(turn)))
+      }else if(env.kind==='fuji'&&state.last!==mark)respond(x,y,true,x-d.x)
+      else if(u!==state.u||v!==state.v){d.wake=state.u-u;respond(x,y,true,d.wake)}
+      dirty()
+    }
     d.x=x;d.y=y
     if(!end)return
+    if(d.wake!==undefined)respond(x,y,true,d.wake,true)
     release()
     if(d.moved||performance.now()-d.at>650)return
-    if(d.object){if(part?.click){part.click(x,y,state,now());dirty()}}
+    if(d.object){if(part?.click){part.click(x,y,state,now());respond(x,y,false,0);dirty()}}
     else if(group)group.click(e)
     else brush.receive({type:'click',button:0,x,y})
   }
@@ -2732,7 +2936,7 @@ function livingPrint(sky,preview=false,group=null){
     for(const [name,f] of Object.entries(listeners))root[want?'addEventListener':'removeEventListener'](name,f,options)
   }
   function sleep(){
-    awake=false;release();bind(false);clearJobs();brush.stop()
+    awake=false;clearEcho();release();bind(false);clearJobs();brush.stop()
     elapsed=ambient();response+=delta();start=null
   }
   function sync(){
@@ -2743,6 +2947,7 @@ function livingPrint(sky,preview=false,group=null){
   function update(o,next){
     const changed=env?.kind!==o.kind
     const reset=changed||env?.interact!==o.interact||env?.animate!==o.animate||env?.empty!==o.empty||env?.w!==o.w||env?.height!==o.height||env?.H!==o.H
+    if(reset||next!==part||env?.echo!==o.echo||!o.enabled)clearEcho()
     if(reset){release();brush.stop()}
     if(changed){response=elapsed=0;start=awake?performance.now():null;state=null}
     if(env?.animate!==o.animate&&env)sleep()
@@ -2770,6 +2975,7 @@ function livingPrint(sky,preview=false,group=null){
     document.removeEventListener('visibilitychange',sync);media.removeEventListener('change',sync)
   }}
 }
+
 // Three original prints. Absolute CSS coordinates; the scheduler clips to each rectangle.
 function lakeBoat(w,H,near,ice,lit){
   const size=Math.min(H*.082,w*.071),lo=.34,hi=.742,limit=(x,l,r)=>Math.max(l,Math.min(r,x))
@@ -2988,7 +3194,7 @@ const SPLIT_KEY='split-background-v1'
 function splitOptions(value){
   const pin=value?.pin
   return {mode:value?.mode==='tile'?'tile':'wide',pin:Number.isInteger(pin)&&pin>=0&&pin<SCENES.length?pin:-1,
-    animate:value?.animate!==false,interact:value?.interact!==false}
+    animate:value?.animate!==false,interact:value?.interact!==false,echo:value?.echo!==false}
 }
 function panoramaLayout(entries){
   const left=Math.min(...entries.map(e=>e.r.left)),top=Math.min(...entries.map(e=>e.r.top))
@@ -3004,6 +3210,7 @@ function windowPrints(){
   let shared=null,frame=null,disposed=false
   function reset(t){
     t.local?.dispose();t.local=null;t.mark?.dispose();t.mark=null
+    t.echoPiece?.remove();t.echoPiece=null;t.echoCrop=null
     t.fragment?.remove();t.fragment=null;t.last=null;t.part=null;t.crop=null
   }
   function close(){
@@ -3025,20 +3232,24 @@ function windowPrints(){
   function setup(){
     const source=document.createElement('canvas'),group={source,views:[],key:null,part:null}
     // Do not attach the master bitmap to the application or touch the shell background.
-    function project(layer,box){
+    function project(layer,box,echo=false){
+      const field=echo?'echoPiece':'fragment',cache=echo?'echoCrop':'crop'
       for(const v of group.views){
-        const t=v.t,cut=box&&panoramaCrop(v,box)
-        if(!cut){if(t.fragment)t.fragment.style.display='none';continue}
-        let dest=t.fragment
+        const t=v.t,cut=box&&(!echo||!t.art.claimed)&&panoramaCrop(v,box)
+        if(!cut){if(t[field])t[field].style.display='none';continue}
+        let dest=t[field]
         if(!dest){
-          dest=t.fragment=document.createElement('canvas');dest.setAttribute('aria-hidden','true');dest.dataset.soraSlice=''
+          dest=t[field]=document.createElement('canvas');dest.setAttribute('aria-hidden','true');if(echo)dest.dataset.soraEchoSlice='';else dest.dataset.soraSlice=''
           Object.assign(dest.style,{position:'absolute',pointerEvents:'none',zIndex:'-1',userSelect:'none'})
           t.sky.after(dest)
         }
         const k=[v.x,v.y,v.w,v.h,cut.x,cut.y,cut.w,cut.h,t.art.empty,layer.width,layer.height].join('|')
-        if(t.crop!==k){
+        if(t[cache]!==k){
           Object.assign(dest.style,{left:(cut.x-v.x)*100/v.w+'%',top:(cut.y-v.y)*100/v.h+'%',width:cut.w*100/v.w+'%',height:cut.h*100/v.h+'%',opacity:t.art.empty?'.86':'.29'})
-          dest.width=Math.max(1,Math.round(cut.w*layer.width/box.w));dest.height=Math.max(1,Math.round(cut.h*layer.height/box.h));t.crop=k
+          const width=Math.max(1,Math.round(cut.w*layer.width/box.w)),height=Math.max(1,Math.round(cut.h*layer.height/box.h))
+          if(dest.width!==width)dest.width=width
+          if(dest.height!==height)dest.height=height
+          t[cache]=k
         }
         if(dest.style.display==='none')dest.style.display='block'
         const c=dest.getContext('2d');if(!c)continue
@@ -3048,7 +3259,9 @@ function windowPrints(){
     }
     function owner(target){return group.views.find(v=>v.t.bounds.contains(target)&&!v.t.art.claimed)}
     group.live=livingPrint(source,false,{
-      project,connected:()=>group.views.some(v=>v.t.sky?.isConnected),
+      project,projectEcho:(layer,box)=>project(layer,box,true),
+      clearEcho(){for(const {t} of group.views){t.echoPiece?.remove();t.echoPiece=null;t.echoCrop=null}},
+      connected:()=>group.views.some(v=>v.t.sky?.isConnected),
       point(e){
         const v=owner(e.target);if(!v)return null
         const r=v.t.sky.getBoundingClientRect();if(!r.width||!r.height)return null
@@ -3130,7 +3343,6 @@ function windowPrints(){
     if(tiles.size)stage();else{cancel();close()}
   }},dispose(){disposed=true;cancel();close();for(const t of tiles)reset(t);tiles.clear()}}
 }
-
 const h=React.createElement
 const member=(name)=>PACK.findIndex(t=>name===t.name||new RegExp('^'+t.name+'-accent-[a-f0-9]{6}$','i').test(name))
 function identify(view){
@@ -3297,7 +3509,7 @@ function activate(ctx){
         const base=look<0&&variant===i?view.theme.colors.background:PACK[tone][dark?'darkColors':'colors'].background
         t.art={empty,claimed,mode:s.layout.mode,options:{clock,weather:wx,dark,variant,base},
           key:[i,variant,dark,base,Math.floor(s.now/60000),s.epoch,wx?.time,wx?.kind,wx?.cloud,wx?.dust,clock.phase,window.devicePixelRatio].join('|'),
-          env:{enabled:s.brush&&!s.paused&&member(view.themeName)===i,animate:s.layout.animate,interact:s.layout.interact,
+          env:{enabled:s.brush&&!s.paused&&member(view.themeName)===i,animate:s.layout.animate,interact:s.layout.interact,echo:s.layout.echo,
             kind:SCENES[variant][0],day:clock.day,strength:s.strength*(empty?1:.83)}}
         prints.stage()
       }
@@ -3418,8 +3630,8 @@ function activate(ctx){
       line(switcher('통합 배경',wide,{mode:'wide'}),switcher('세션별 배경',!wide,{mode:'tile'})),
       sub(wide?'기본값 · 분할된 대화 영역 전체에 해와 달, 풍경을 한 번만 그립니다.':'각 대화에 풍경 전체를 표시합니다. 움직임은 선택한 대화에서만 재생합니다.'),
       wide&&line(h('label',null,'통합 배경 기준　',h('select',{value:layout.pin,'aria-label':'통합 배경 기준',style:{...buttonStyle,maxWidth:'100%'},onChange:e=>setLayout({pin:Number(e.target.value)})},h('option',{value:-1},'활성 프로필 따르기'),SCENES.map(([id,label],n)=>h('option',{key:id,value:n},'고정 · '+label))))),
-      line(...[['animate','랜드마크 자동 움직임'],['interact','마우스 상호작용']].map(([id,name])=>h('label',{key:id,style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},h('input',{type:'checkbox',checked:layout[id],onChange:e=>setLayout({[id]:e.target.checked})}),name))),
-      sub('이 기기의 소라 창에 공통으로 저장됩니다. 비·눈의 커서 효과와 날씨 연결은 바뀌지 않습니다.'),
+      line(...[['animate','랜드마크 자동 움직임'],['interact','마우스 상호작용'],['echo','풍경 연쇄 효과']].map(([id,name])=>h('label',{key:id,style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},h('input',{type:'checkbox',checked:layout[id],onChange:e=>setLayout({[id]:e.target.checked})}),name))),
+      sub('연쇄 효과는 랜드마크를 조작한 뒤 잠깐 나타납니다. 세 옵션은 이 기기의 소라 창에 공통으로 저장됩니다. 비·눈의 커서 효과는 그대로입니다.'),
       s.layoutError&&h('div',{role:'alert'},'저장하지 못해 이 창에만 적용했습니다.'),
       heading('이 창의 날씨'),h('div',{role:'status'},disabled?'먼저 외관에서 소라 테마를 선택하세요.':status||(wx?wx.label+' · '+report(wx,clock).join(' / '):'연결 안 됨 · 기기 시각으로 하늘만 표시')),
       wx?.offline&&sub(offlineCaption(wx,s.now)),
@@ -3442,7 +3654,7 @@ function activate(ctx){
       heading('효과와 정보창'),line(act(s.paused?'움직임 재개':'움직임 정지',()=>change({paused:!get().paused})),act(s.hud?'정보창 숨기기':'정보창 표시',()=>change({hud:!get().hud})),act('잔잔하게',()=>change({strength:.56}),s.strength<1),act('보통',()=>change({strength:1}),s.strength===1)),
       sub('실시간 정보창을 누르면 기본 브라우저에서 네이버 날씨(기본) 또는 WeatherAPI.com(개인 키)이 열립니다. 지역과 키는 링크에 포함하지 않습니다. 눈이 쌓인 곳을 쓸어 보세요. 시스템 동작 줄이기가 우선합니다.'),
       line(act(s.brush?'풍경 반응 끄기':'풍경 반응 켜기',()=>change({brush:!get().brush}))),
-      sub('빈 풍경을 왼쪽 클릭하면 별빛·꽃잎·물결이 나타납니다. '+sceneTips[wide&&layout.pin>=0?layout.pin:look<0?Math.max(0,i):look]+' 풍경 반응을 끄면 랜드마크도 멈춥니다.'),
+      sub(layout.interact?'빈 풍경을 왼쪽 클릭하면 별빛·꽃잎·물결이 나타납니다. '+(layout.echo?sceneTips:classicTips)[wide&&layout.pin>=0?layout.pin:look<0?Math.max(0,i):look]+' 풍경 반응을 끄면 랜드마크도 멈춥니다.':'마우스 상호작용이 꺼져 있습니다.'),
       heading('날씨 시연 · 자동 연결 끄기'),line(...[['맑음','none'],['비','rain'],['눈','snow'],['먼지','none',true],['비와 먼지','rain',true]].map(([name,k,d])=>act(name,()=>select(null,sample(k,d)),false,disabled))),sub('시연에서 실제 날씨로 돌아가려면 위에서 지역을 다시 연결하세요.'))
   }
   function pulse(){if(!document.hidden)change({now:Date.now(),visible:true})}
@@ -3457,7 +3669,7 @@ function activate(ctx){
   ctx.register({id:'sora-pause',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.pause',label:'소라: 움직임 정지 또는 재개',run:()=>change({paused:!get().paused})}})
 }
 export default {
-  id: THEME.name, name: THEME.label, version:'1.4.1',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
+  id: THEME.name, name: THEME.label, version:'1.5.0',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
   register(ctx){
     for(const data of PACK)ctx.register({id:data.name,area: SDK.THEMES_AREA,data})
     if(SDK.CHAT_OVERLAY_AREA&&SDK.useChatOverlay&&SDK.useTheme&&SDK.useQuery&&SDK.PALETTE_AREA&&SDK.pluginSettingsHref&&ctx.registerSettingsPage&&ctx.addEventListener&&ctx.onDispose&&ctx.setInterval)activate(ctx)

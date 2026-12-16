@@ -2,7 +2,7 @@
 
 An interactive weather theme for **Hermes Desktop**. Rain splashes off the pointer and the composer, snow settles until you sweep it away, and daylight moves across twelve illustrated landscapes. The scenery fades behind messages as a conversation starts.
 
-**1.4.1 · Korean UI · Windows Desktop 1.0.4 · Manual install**
+**1.5.0 · Korean UI · Windows Desktop 1.0.4 · Manual install**
 
 [한국어 설치·사용 안내](newmeta-sora/README.md) · [Privacy and compatibility](SECURITY.md) · [Optional WeatherAPI.com module](sora-weatherapi/README.md)
 
@@ -13,6 +13,8 @@ An interactive weather theme for **Hermes Desktop**. Rain splashes off the point
 [Download the offline split-screen comparison](https://github.com/metamindedu/hermes-sora/raw/refs/heads/main/Sora-Split.html) and move the divider to compare both modes.
 
 **통합 배경** (default) spans the visible chat tiles with a single landscape and landmark. **세션별 배경** repeats the full print in each tile. Under **배경 및 분할 화면**, follow the focused profile or pin one panorama; animation and interaction have separate controls. Layout preferences are device-local. No change to location or weather access.
+
+**풍경 연쇄 효과** (landmark responses, on by default) adds brief local effects to direct gestures in all twelve prints. Drag the boat or lotus for a wake, turn the windmill to scatter petals, sweep snow off Fuji, or click the Jeju lantern to signal the sailboat. No additional idle loop. Disable this independently of the original controls. No extra permissions, assets or network requests.
 
 ## Try it without sending location data
 

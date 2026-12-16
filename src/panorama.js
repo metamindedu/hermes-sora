@@ -3,7 +3,7 @@ const SPLIT_KEY='split-background-v1'
 function splitOptions(value){
   const pin=value?.pin
   return {mode:value?.mode==='tile'?'tile':'wide',pin:Number.isInteger(pin)&&pin>=0&&pin<SCENES.length?pin:-1,
-    animate:value?.animate!==false,interact:value?.interact!==false}
+    animate:value?.animate!==false,interact:value?.interact!==false,echo:value?.echo!==false}
 }
 function panoramaLayout(entries){
   const left=Math.min(...entries.map(e=>e.r.left)),top=Math.min(...entries.map(e=>e.r.top))
@@ -19,6 +19,7 @@ function windowPrints(){
   let shared=null,frame=null,disposed=false
   function reset(t){
     t.local?.dispose();t.local=null;t.mark?.dispose();t.mark=null
+    t.echoPiece?.remove();t.echoPiece=null;t.echoCrop=null
     t.fragment?.remove();t.fragment=null;t.last=null;t.part=null;t.crop=null
   }
   function close(){
@@ -40,20 +41,24 @@ function windowPrints(){
   function setup(){
     const source=document.createElement('canvas'),group={source,views:[],key:null,part:null}
     // Do not attach the master bitmap to the application or touch the shell background.
-    function project(layer,box){
+    function project(layer,box,echo=false){
+      const field=echo?'echoPiece':'fragment',cache=echo?'echoCrop':'crop'
       for(const v of group.views){
-        const t=v.t,cut=box&&panoramaCrop(v,box)
-        if(!cut){if(t.fragment)t.fragment.style.display='none';continue}
-        let dest=t.fragment
+        const t=v.t,cut=box&&(!echo||!t.art.claimed)&&panoramaCrop(v,box)
+        if(!cut){if(t[field])t[field].style.display='none';continue}
+        let dest=t[field]
         if(!dest){
-          dest=t.fragment=document.createElement('canvas');dest.setAttribute('aria-hidden','true');dest.dataset.soraSlice=''
+          dest=t[field]=document.createElement('canvas');dest.setAttribute('aria-hidden','true');if(echo)dest.dataset.soraEchoSlice='';else dest.dataset.soraSlice=''
           Object.assign(dest.style,{position:'absolute',pointerEvents:'none',zIndex:'-1',userSelect:'none'})
           t.sky.after(dest)
         }
         const k=[v.x,v.y,v.w,v.h,cut.x,cut.y,cut.w,cut.h,t.art.empty,layer.width,layer.height].join('|')
-        if(t.crop!==k){
+        if(t[cache]!==k){
           Object.assign(dest.style,{left:(cut.x-v.x)*100/v.w+'%',top:(cut.y-v.y)*100/v.h+'%',width:cut.w*100/v.w+'%',height:cut.h*100/v.h+'%',opacity:t.art.empty?'.86':'.29'})
-          dest.width=Math.max(1,Math.round(cut.w*layer.width/box.w));dest.height=Math.max(1,Math.round(cut.h*layer.height/box.h));t.crop=k
+          const width=Math.max(1,Math.round(cut.w*layer.width/box.w)),height=Math.max(1,Math.round(cut.h*layer.height/box.h))
+          if(dest.width!==width)dest.width=width
+          if(dest.height!==height)dest.height=height
+          t[cache]=k
         }
         if(dest.style.display==='none')dest.style.display='block'
         const c=dest.getContext('2d');if(!c)continue
@@ -63,7 +68,9 @@ function windowPrints(){
     }
     function owner(target){return group.views.find(v=>v.t.bounds.contains(target)&&!v.t.art.claimed)}
     group.live=livingPrint(source,false,{
-      project,connected:()=>group.views.some(v=>v.t.sky?.isConnected),
+      project,projectEcho:(layer,box)=>project(layer,box,true),
+      clearEcho(){for(const {t} of group.views){t.echoPiece?.remove();t.echoPiece=null;t.echoCrop=null}},
+      connected:()=>group.views.some(v=>v.t.sky?.isConnected),
       point(e){
         const v=owner(e.target);if(!v)return null
         const r=v.t.sky.getBoundingClientRect();if(!r.width||!r.height)return null

@@ -6,8 +6,8 @@ const code=readFileSync(new URL('panorama.js',import.meta.url),'utf8')
 const {splitOptions,panoramaLayout,panoramaCrop}=vm.runInNewContext(code+';({splitOptions,panoramaLayout,panoramaCrop})',{SCENES:Array(12).fill(true)})
 const clean=x=>JSON.parse(JSON.stringify(x))
 test('missing / invalid layout is unified and does not select a profile or position',()=>{
- for(const input of [null,undefined,{},'tile',{mode:'split',pin:12},{mode:'all',pin:1.4},{pin:-4}])assert.deepEqual(clean(splitOptions(input)),{mode:'wide',pin:-1,animate:true,interact:true})
- const v={mode:'tile',pin:0,animate:false,interact:true};assert.deepEqual(clean(splitOptions(v)),v)
+ for(const input of [null,undefined,{},'tile',{mode:'split',pin:12},{mode:'all',pin:1.4},{pin:-4}])assert.deepEqual(clean(splitOptions(input)),{mode:'wide',pin:-1,animate:true,interact:true,echo:true})
+ const v={mode:'tile',pin:0,animate:false,interact:true,echo:false};assert.deepEqual(clean(splitOptions(v)),v)
 })
 const rect=(left,top,width,height)=>({r:{left,top,right:left+width,bottom:top+height,width,height}})
 test('chat bounds exclude sidebars; pane order, gaps and nested rows retain coordinates',()=>{

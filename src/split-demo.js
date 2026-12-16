@@ -23,6 +23,7 @@
 
   function draw() {
     frame = null
+    document.querySelector('.note').textContent = sceneTips[variant]
     for (const [mount, print] of prints) {
       const w = mount.clientWidth, h = mount.clientHeight
       if (!w || !h || (print.w === w && print.h === h && print.variant === variant)) continue

@@ -18,7 +18,7 @@ themes=[theme(id,'호수','#eff5fa #11273c #fbfdff #dceaf3 #384e65 #074f78 #ffff
 def read(f):return (src/f).read_text(encoding='utf8')
 def put(p,text):p.write_text(text,encoding='utf8',newline='\n')
 header='\n'.join('const '+name+' = '+json.dumps(t,ensure_ascii=False,separators=(',',':'))+';' for name,t in zip(['THEME','FOREST','PLUM'],themes))+'\nconst PACK=[THEME,FOREST,PLUM]\n'
-shared=header+'\n'.join(read(f) for f in ['sky.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','motion.js','brush.js','living.js','nature.js'])
+shared=header+'\n'.join(read(f) for f in ['sky.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','motion.js','brush.js','echo.js','living.js','nature.js'])
 plugin="import * as SDK from '@hermes/plugin-sdk'\nimport * as React from 'react'\n"+shared+read('source.js')+read('reading.js')+read('panorama.js')+read('host.js')
 put(pkg/'desktop/plugin.js',plugin)
 preview=shared[:shared.index('async function weatherAt(')]+shared[shared.index('function sample(kind,'):]
