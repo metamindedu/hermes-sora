@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>소라 1.4.1 · 분할 화면 미리보기</title>
+  <style>
+    :root {
+      --paper: #faf9f5;
+      --muted: #c6c1d0;
+      --night: #181421;
+      --line: #e3dac936;
+      --accent: #f2d6af;
+      --sans: system-ui, 'Malgun Gothic', sans-serif;
+      --serif: Georgia, serif;
+      --mono: ui-monospace, Consolas, monospace;
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--night); color: var(--paper); font: 14px/1.45 var(--sans); }
+    .shell { min-height: max(340px, 100vh); min-height: max(340px, 100dvh); display: flex; flex-direction: column; }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px 26px;
+      padding: 12px clamp(14px, 2.4vw, 34px);
+      border-bottom: 1px solid var(--line); background: var(--night);
+    }
+    .identity { display: flex; align-items: center; gap: clamp(12px, 2vw, 22px); min-width: 0; }
+    .title { display: flex; align-items: baseline; gap: 8px; margin: 0; white-space: nowrap; }
+    .wordmark { font: italic 500 30px/1 var(--serif); letter-spacing: -.055em; }
+    .version { font: 10px var(--mono); letter-spacing: .045em; color: var(--accent); }
+    .subtitle { margin: 0; color: var(--muted); font-size: 12px; word-break: keep-all; }
+    .tools, .segmented { display: flex; align-items: center; }
+    .tools { gap: 8px; min-width: 0; }
+    .segmented { flex-shrink: 0; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 11px; background: #100d17; }
+    button, select { font: 600 12px var(--sans); color: inherit; cursor: pointer; }
+    button {
+      min-height: 34px; padding: 0 11px; border: 0; border-radius: 8px;
+      background: transparent; color: var(--muted); white-space: nowrap;
+    }
+    button:hover { background: #faf9f513; color: var(--paper); }
+    button[aria-pressed="true"] { background: var(--accent); color: var(--night); }
+    .scenes {
+      display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px;
+      min-width: 0; padding: 0 2px 0 10px; border: 1px solid var(--line); border-radius: 11px; background: #100d17;
+    }
+    .scenes span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+    select {
+      width: 148px; max-width: 100%; min-width: 0; min-height: 40px; padding: 0 4px;
+      border: 0; border-radius: 8px; background: #100d17; text-overflow: ellipsis;
+    }
+    button:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .stage {
+      --split: 50%;
+      position: relative; isolation: isolate; overflow: hidden; flex: 1; min-height: 225px;
+      display: grid; grid-template-columns: minmax(0, var(--split)) minmax(0, 1fr);
+      background: linear-gradient(#43375a, #9f767e 63%, #32243e 78%, #1c1427);
+      user-select: none;
+    }
+    .pane { position: relative; min-width: 0; pointer-events: none; }
+    .print { position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: auto; }
+    /* The shared preview renderer places its live and brush layers in viewport coordinates by default. */
+    .print > canvas { position: absolute !important; pointer-events: none; }
+    .print > .sky { inset: 0; width: 100%; height: 100%; }
+    .pane-ui {
+      position: absolute; inset: 0; z-index: 1; display: flex; flex-direction: column;
+      align-items: flex-start; justify-content: space-between;
+      padding: clamp(10px, 2.2vw, 30px) clamp(8px, 2.2vw, 30px) clamp(14px, 4vh, 36px);
+    }
+    .session {
+      display: inline-flex; align-items: center; gap: 7px; max-width: 100%; margin: 0;
+      padding: 5px 9px; border: 1px solid var(--line); border-radius: 7px;
+      background: #171320d9; font-size: 11px; font-weight: 600; white-space: nowrap;
+    }
+    .session span { color: var(--accent); font: 10px var(--mono); }
+    .composer {
+      align-self: center; width: min(100%, 344px); min-width: 0; min-height: 44px;
+      padding: 6px 9px 6px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      border: 1px solid var(--line); border-radius: 13px; background: #171320e8; color: var(--muted);
+      box-shadow: 0 7px 22px #110b1e28; pointer-events: auto;
+    }
+    .composer span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .composer svg { flex: none; width: 23px; height: 23px; padding: 5px; border-radius: 50%; background: #e3dac921; color: var(--muted); }
+    .pane-ui { container-type: inline-size; }
+    @container (max-width: 126px) {
+      .composer { justify-content: center; padding-inline: 4px; }
+      .composer span { font-size: 11px; }
+      .composer svg { display: none; }
+      .session { padding-inline: 6px; gap: 4px; }
+    }
+    .seam { position: absolute; inset: 0 auto 0 var(--split); z-index: 2; width: 1px; pointer-events: none; }
+    .seam::before {
+      content: ''; position: absolute; inset: 0; background: linear-gradient(transparent, #faf9f580 28%, #faf9f580 72%, transparent);
+      box-shadow: 0 0 5px #1814217f;
+    }
+    .stage[data-mode="tiled"] .seam::before { background: #faf9f59e; }
+    .divider {
+      position: absolute; z-index: 3; top: 48%; left: var(--split); width: 48px; height: 54px;
+      transform: translate(-50%, -50%); display: grid; place-items: center;
+      border-radius: 16px; cursor: ew-resize; touch-action: none; outline: none;
+    }
+    .grip {
+      display: grid; place-items: center; width: 35px; height: 42px;
+      border: 1px solid #faf9f56b; border-radius: 13px; background: #191523e8;
+      color: var(--paper); box-shadow: 0 5px 16px #17132040; pointer-events: none;
+    }
+    .divider:hover .grip, .divider:focus-visible .grip, .divider[data-dragging] .grip {
+      border-color: var(--accent); color: var(--accent);
+    }
+    .divider:focus-visible .grip { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .ratio-tag {
+      position: absolute; top: calc(100% + 2px); left: 50%; transform: translateX(-50%);
+      padding: 4px 7px; border: 1px solid var(--line); border-radius: 8px;
+      background: #191523ef; color: var(--paper); font: 10px var(--mono); white-space: nowrap;
+      visibility: hidden; pointer-events: none;
+    }
+    .divider:hover .ratio-tag, .divider:focus-visible .ratio-tag, .divider[data-dragging] .ratio-tag { visibility: visible; }
+    .note {
+      position: absolute; z-index: 1; bottom: 8px; right: 12px; margin: 0;
+      color: var(--paper); text-shadow: 0 1px 5px var(--night); font-size: 10px; pointer-events: none;
+    }
+    .no-script { position: absolute; z-index: 2; inset: 18% 12px auto; text-align: center; }
+    [hidden] { display: none !important; }
+    @media (max-width: 620px) {
+      .topbar { flex-wrap: wrap; gap: 8px; padding: 9px 10px; }
+      .identity { flex-basis: 100%; gap: 11px; }
+      .wordmark { font-size: 26px; }
+      .subtitle { font-size: 11px; }
+      .tools { width: 100%; gap: 6px; }
+      .scenes { flex: 1; }
+      select { width: 100%; min-height: 39px; }
+      button { padding-inline: 8px; }
+      .pane-ui { padding-bottom: 28px; }
+    }
+    @media (max-width: 365px) {
+      .scenes { padding-left: 4px; grid-template-columns: minmax(0, 1fr); }
+      .scenes span { display: none; }
+      button, select { font-size: 11px; }
+    }
+    @media (forced-colors: active) {
+      button[aria-pressed="true"] { color: Highlight; outline: 1px solid Highlight; }
+      .seam::before, .stage[data-mode="tiled"] .seam::before { background: CanvasText; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="identity">
+        <h1 class="title" aria-label="소라 1.4.1 분할 화면 미리보기"><span class="wordmark">Sora</span><span class="version">1.4.1</span></h1>
+        <p class="subtitle" id="mode-description">두 세션을 가로지르는 한 풍경</p>
+      </div>
+      <div class="tools">
+        <div class="segmented" role="group" aria-label="배경 표시 방식">
+          <button type="button" data-mode-button="unified" aria-pressed="true">통합 배경</button>
+          <button type="button" data-mode-button="tiled" aria-pressed="false">세션별 배경</button>
+        </div>
+        <label class="scenes"><span aria-hidden="true">풍경</span><select id="scene" aria-label="풍경"><option value="mill">네덜란드 · 풍차</option></select></label>
+      </div>
+    </header>
+    <main class="stage" id="stage" data-mode="unified" aria-label="두 세션의 배경 비교">
+      <div class="print" id="panorama" aria-hidden="true"></div>
+      <section class="pane" id="left-pane" aria-labelledby="session-left">
+        <div class="print" id="left-print" aria-hidden="true" hidden></div>
+        <div class="pane-ui">
+          <h2 class="session" id="session-left">세션 <span>01</span></h2>
+          <div class="composer" aria-hidden="true"><span>메시지 입력</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3m-4 4 4-4 4 4"/></svg></div>
+        </div>
+      </section>
+      <section class="pane" id="right-pane" aria-labelledby="session-right">
+        <div class="print" id="right-print" aria-hidden="true" hidden></div>
+        <div class="pane-ui">
+          <h2 class="session" id="session-right">세션 <span>02</span></h2>
+          <div class="composer" aria-hidden="true"><span>메시지 입력</span><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3m-4 4 4-4 4 4"/></svg></div>
+        </div>
+      </section>
+      <div class="seam" aria-hidden="true"></div>
+      <div class="divider" id="divider" role="slider" tabindex="0" aria-label="왼쪽 세션 너비" aria-orientation="horizontal" aria-valuemin="25" aria-valuemax="75" aria-valuenow="50" aria-valuetext="왼쪽 50%, 오른쪽 50%" aria-controls="left-pane right-pane">
+        <span class="grip" aria-hidden="true"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 5 3 8l3 3m6-6 3 3-3 3"/></svg></span>
+        <span id="ratio" class="ratio-tag" aria-hidden="true">50 / 50</span>
+      </div>
+      <p class="note">오프라인 미리보기</p>
+      <noscript><p class="no-script">풍경을 보려면 자바스크립트를 켜세요.</p></noscript>
+    </main>
+  </div>
+  <script>(() => { 'use strict';
+/* SORA */
+  })()</script>
+</body>
+</html>

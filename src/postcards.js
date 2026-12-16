@@ -1,19 +1,28 @@
 // Sora · three paper-cut travel prints. Geometry is in CSS pixels.
 function drawPostcard(o){
-  const {c,w,H,kind,rand,day,light,glow,mid,haze,far,near,x,R,lamp,grad,disc,snow}=o
+  const {c,w,H,kind,rand,day,light,glow,mid,haze,far,near,x,R,lamp,grad,disc,snow,live}=o
   if(w<1||H<1||!['paris','fuji','mill'].includes(kind))return
   const wet=.669*H, unit=Math.min(H,w), winter=snow>0
   const tone=(d,n)=>mix(n,d,minmax(light*.88+glow*.25))
   const lit=tone('#fff0b5','#ffd28e'), frost=tone('#fff2e0','#b5c7d8')
   const paper=mix(haze,'#fff5de',.48)
   const box=(col,a,b,ww,hh)=>{c.fillStyle=col;c.fillRect(a,b,ww,hh)}
-  function shape(col,...xy){
-    c.beginPath();c.moveTo(xy[0],xy[1]);for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);c.closePath();c.fillStyle=col;c.fill()
+  const {shape,lines,silhouette}=ink(c)
+  function ink(c){
+    function shape(col,...xy){
+      c.beginPath();c.moveTo(xy[0],xy[1]);for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);c.closePath();c.fillStyle=col;c.fill()
+    }
+    function lines(col,width,...xy){
+      c.beginPath();c.moveTo(xy[0],xy[1]);for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);c.strokeStyle=col;c.lineWidth=width;c.stroke()
+    }
+    function silhouette(col,draw){c.beginPath();draw();c.closePath();c.fillStyle=col;c.fill()}
+    function dot(x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
+    return {shape,lines,silhouette,dot}
   }
-  function lines(col,width,...xy){
-    c.beginPath();c.moveTo(xy[0],xy[1]);for(let i=2;i<xy.length;i+=2)c.lineTo(xy[i],xy[i+1]);c.strokeStyle=col;c.lineWidth=width;c.stroke()
+  function liveRect(left,top,right,bottom,layer){
+    const x=Math.max(0,Math.floor(left-1)), y=Math.max(0,Math.floor(top-1))
+    live({x,y,w:Math.min(w,Math.ceil(right+1))-x,h:Math.min(H,Math.ceil(bottom+1))-y,...layer})
   }
-  function silhouette(col,draw){c.beginPath();draw();c.closePath();c.fillStyle=col;c.fill()}
   function stroke(col,width,draw){c.beginPath();draw();c.strokeStyle=col;c.lineWidth=width;c.stroke()}
   function surface(at){
     box(grad(at,H,[[0,mix(haze,far,.47)],[.43,mix(mid,far,.70)],[1,mix(near,far,.28)]]),0,at,w,H-at)
@@ -187,6 +196,38 @@ function drawPostcard(o){
     lines(iron,.005,0,-.932,0,-1)
     disc(0,-.966,.006,lit)
     c.restore()
+    if(live){
+      const Y=ground-T*.966, reach=T*.86, target=Math.max(9,T*.035)
+      liveRect(X-reach-target,Y-reach-target,X+reach+target,ground+target,{
+        init:()=>({sparkle:false}),
+        interval:s=>s.sparkle?100:150,
+        hit(x,y){
+          const height=(ground-y)/T
+          return y>=Y-target&&y<=ground+target*.5&&Math.abs(x-X)<=Math.max(target,T*.26*(1-height)**2)
+        },
+        click(x,y,s){s.sparkle=!s.sparkle},
+        paint(c,s,t){
+          const {shape}=ink(c)
+          const angle=1.36*Math.sin(t*Math.PI*2/12400), dx=Math.sin(angle), dy=-Math.cos(angle)
+          const endX=X+reach*dx, endY=Y+reach*dy, wide=T*.063
+          const beam=c.createLinearGradient(X,Y,endX,endY)
+          beam.addColorStop(0,lit+(day?'96':'d0'))
+          beam.addColorStop(.23,lit+(day?'4c':'81'))
+          beam.addColorStop(1,lit+'00')
+          shape(beam,X,Y,endX-wide*dy,endY+wide*dx,endX+wide*dy,endY-wide*dx)
+          if(!s.sparkle)return
+          for(let i=0;i<24;i++){
+            const level=.055+(i%12)*.076, side=i<12?-1:1, phase=(t/2400+i*.38197)%1
+            const shine=Math.max(0,1-Math.abs(phase-.5)*3.6)
+            if(shine===0)continue
+            const px=X+side*T*(.019+.217*(1-level)**2), py=ground-T*level
+            const r=Math.max(1.2,T*(.007+.015*shine)), n=r*.27
+            const color=lit+Math.round(85+170*shine).toString(16).padStart(2,'0')
+            shape(color,px,py-r,px+n,py-n,px+r*.7,py,px+n,py+n,px,py+r,px-n,py+n,px-r*.7,py,px-n,py-n)
+          }
+        }
+      })
+    }
 
     // Five cut-out bridge arches allow water and broken light to show through.
     const bx=w*.532, span=w*.48, bridgeY=H*.644, deck=Math.min(unit*.079,span*.17)
@@ -287,24 +328,69 @@ function drawPostcard(o){
     shape(shade+'78',-.19,-.8,-.34,-.46,-.69,-.24,-.41,-.47,-.47,-.45)
     shape(shade+'91',-.035,-.78,-.046,-.54,-.235,-.22,-.139,-.47,-.157,-.43)
     shape(shade+'58',.102,-.76,.248,-.443,.29,-.421,.489,-.176,.245,-.369)
-    shape(iceSide+'48',-.313,-.77,-.547,-.478,-.47,-.532,-.825,-.303,-.645,-.452)
     shape(rock+'af',.328,-.747,.568,-.47,.499,-.498,.9,-.262,.641,-.375)
-    shape(iceSide+'52',.008,-.759,.068,-.55,.058,-.614,.202,-.35,.074,-.528)
-    silhouette(ice,()=>{
-      c.moveTo(-.541,-.676);c.quadraticCurveTo(-.430,-.773,-.385,-.811)
-      c.lineTo(-.268,-.934);c.lineTo(-.177,-.974);c.lineTo(-.104,-.968);c.lineTo(-.044,-.996);c.lineTo(.059,-.981);c.lineTo(.120,-.989);c.lineTo(.185,-.954)
-      c.quadraticCurveTo(.305,-.803,.420,-.678);c.lineTo(.481,-.606);c.lineTo(.363,-.669);c.lineTo(.382,-.595);c.lineTo(.300,-.654);c.lineTo(.269,-.707);c.lineTo(.250,-.673);c.lineTo(.169,-.742);c.lineTo(.174,-.693)
-      c.lineTo(.113,-.704);c.lineTo(.061,-.772);c.lineTo(.031,-.734);c.lineTo(-.012,-.781);c.lineTo(-.101,-.713);c.lineTo(-.098,-.770);c.lineTo(-.207,-.709);c.lineTo(-.260,-.740);c.lineTo(-.315,-.691);c.lineTo(-.382,-.671);c.lineTo(-.347,-.745);c.lineTo(-.436,-.695);c.lineTo(-.514,-.623)
-    })
-    shape(iceSide,.022,-.981,.120,-.989,.185,-.954,.310,-.803,.420,-.678,.481,-.606,.363,-.669,.382,-.595,.300,-.654,.269,-.707,.250,-.673,.169,-.742,.174,-.693,.113,-.704,.061,-.772,.031,-.734,.038,-.816,-.011,-.871)
-    const cuts=[[-.347,-.776,-.528,-.582,-.450,-.629],[-.184,-.781,-.386,-.554,-.267,-.641],[-.071,-.765,-.183,-.564,-.153,-.665],[.015,-.774,.105,-.573,.059,-.622],[.114,-.748,.230,-.535,.154,-.616],[.253,-.726,.463,-.508,.356,-.575],[.367,-.679,.534,-.534,.477,-.558]]
-    for(let i=0;i<cuts.length;i++)shape(i<3?ice:iceSide,...cuts[i])
-    shape(iceSide,-.07,-.975,-.198,-.845,-.138,-.881,-.272,-.732,-.19,-.864)
-    shape(iceSide,-.012,-.903,-.046,-.817,-.125,-.754)
-    shape(ice,.118,-.964,.173,-.839,.157,-.861,.246,-.767,.166,-.914)
-    shape(iceSide,-.234,-.927,-.17,-.965,-.104,-.958,-.042,-.98,-.11,-.935,-.169,-.944)
-    if(winter)shape(ice,-.411,-.672,-.644,-.462,-.51,-.546,-.542,-.49,-.332,-.71)
+    function snowcap(c){
+      const {shape,silhouette}=ink(c)
+      shape(iceSide+'48',-.313,-.77,-.547,-.478,-.47,-.532,-.825,-.303,-.645,-.452)
+      shape(iceSide+'52',.008,-.759,.068,-.55,.058,-.614,.202,-.35,.074,-.528)
+      silhouette(ice,()=>{
+        c.moveTo(-.541,-.676);c.quadraticCurveTo(-.430,-.773,-.385,-.811)
+        c.lineTo(-.268,-.934);c.lineTo(-.177,-.974);c.lineTo(-.104,-.968);c.lineTo(-.044,-.996);c.lineTo(.059,-.981);c.lineTo(.120,-.989);c.lineTo(.185,-.954)
+        c.quadraticCurveTo(.305,-.803,.420,-.678);c.lineTo(.481,-.606);c.lineTo(.363,-.669);c.lineTo(.382,-.595);c.lineTo(.300,-.654);c.lineTo(.269,-.707);c.lineTo(.250,-.673);c.lineTo(.169,-.742);c.lineTo(.174,-.693)
+        c.lineTo(.113,-.704);c.lineTo(.061,-.772);c.lineTo(.031,-.734);c.lineTo(-.012,-.781);c.lineTo(-.101,-.713);c.lineTo(-.098,-.770);c.lineTo(-.207,-.709);c.lineTo(-.260,-.740);c.lineTo(-.315,-.691);c.lineTo(-.382,-.671);c.lineTo(-.347,-.745);c.lineTo(-.436,-.695);c.lineTo(-.514,-.623)
+      })
+      shape(iceSide,.022,-.981,.120,-.989,.185,-.954,.310,-.803,.420,-.678,.481,-.606,.363,-.669,.382,-.595,.300,-.654,.269,-.707,.250,-.673,.169,-.742,.174,-.693,.113,-.704,.061,-.772,.031,-.734,.038,-.816,-.011,-.871)
+      const cuts=[[-.347,-.776,-.528,-.582,-.450,-.629],[-.184,-.781,-.386,-.554,-.267,-.641],[-.071,-.765,-.183,-.564,-.153,-.665],[.015,-.774,.105,-.573,.059,-.622],[.114,-.748,.230,-.535,.154,-.616],[.253,-.726,.463,-.508,.356,-.575],[.367,-.679,.534,-.534,.477,-.558]]
+      for(let i=0;i<cuts.length;i++)shape(i<3?ice:iceSide,...cuts[i])
+      shape(iceSide,-.07,-.975,-.198,-.845,-.138,-.881,-.272,-.732,-.19,-.864)
+      shape(iceSide,-.012,-.903,-.046,-.817,-.125,-.754)
+      shape(ice,.118,-.964,.173,-.839,.157,-.861,.246,-.767,.166,-.914)
+      shape(iceSide,-.234,-.927,-.17,-.965,-.104,-.958,-.042,-.98,-.11,-.935,-.169,-.944)
+      if(winter)shape(ice,-.411,-.672,-.644,-.462,-.51,-.546,-.542,-.49,-.332,-.71)
+    }
+    if(!live)snowcap(c)
     c.restore()
+    if(live){
+      const point=(x,y)=>[(x-fx)/F,(y-wet)/F], recover=4600
+      liveRect(fx-.825*F,wet-.996*F,fx+.534*F,wet-.303*F,{
+        init:()=>({last:null,marks:[]}),
+        interval:s=>s.marks.length?120:0,
+        hit(x,y){
+          const [a,b]=point(x,y), depth=b+1
+          return b>=-1.025&&b<=-.49&&a>=-.24-1.15*depth&&a<=.19+.94*depth
+        },
+        down(x,y,s,t){
+          const at=point(x,y)
+          s.last=at;s.marks.push([at,at,t])
+        },
+        move(x,y,s,t){
+          if(!s.last)return
+          const a=s.last,b=point(x,y)
+          if(Math.hypot(b[0]-a[0],b[1]-a[1])<.025)return
+          s.last=b
+          // Captured drags can leave the snow; retain only segments near its footprint.
+          if(Math.max(a[0],b[0])<-.93||Math.min(a[0],b[0])>.64||Math.max(a[1],b[1])<-1.10||Math.min(a[1],b[1])>-.20)return
+          s.marks.push([a,b,t])
+        },
+        up(x,y,s){s.last=null},
+        paint(c,s,t){
+          s.marks=s.marks.filter(([, ,at])=>t-at<recover).slice(-120)
+          c.save();c.translate(fx,wet);c.scale(F,F)
+          snowcap(c)
+          if(s.marks.length){
+            // Erase only the live snow layer; the painted mountain below supplies the rock.
+            const {lines,dot}=ink(c), radius=.104
+            c.globalCompositeOperation='destination-out';c.lineCap='round'
+            for(const [a,b,at] of s.marks){
+              c.globalAlpha=minmax((recover-(t-at))/3800)
+              if(a===b)dot(...a,radius,'#000')
+              else lines('#000',radius*2,...a,...b)
+            }
+          }
+          c.restore()
+        }
+      })
+    }
     // Compressed mountain and snowcap, cut across by long bands of still water.
     c.save();c.translate(fx,wet);c.scale(F,F*.52)
     silhouette(shade+'59',()=>{c.moveTo(-1.98,0);c.quadraticCurveTo(-.96,.15,-.202,.91);c.lineTo(.16,.94);c.bezierCurveTo(.5,.63,.77,.26,1.94,0)})
@@ -628,27 +714,58 @@ function drawPostcard(o){
     box(deep,-.296,-.284,.592,.025)
     box(winter?frost:trim,-.299,-.348,.598,.013)
     box(trim,-.294,-.281,.588,.007)
-    c.save();c.translate(-.013,-.809);c.rotate(-.50)
     const canvas=tone('#e8c8a3','#b9a4ad'), weave=tone('#9f786a','#82657c')
-    for(let j=0;j<4;j++){
-      const E=.662
-      shape(canvas,.024,-E,.171,-E+.047,.116,-.253,.027,-.209)
-      shape(mix(canvas,weave,.23),.024,-E,.066,-E+.013,.056,-.24,.027,-.209)
-      lines(deep,.010,.024,-E,.171,-E+.047,.116,-.253,.027,-.209)
-      for(let k=0;k<8;k++){
-        const p=k/8,Y=-E+.042+p*.374, ww=.167-p*.052
-        lines(weave,.0065,.027,Y-.024,ww,Y)
+    function sails(c,angle){
+      const {shape,lines,dot}=ink(c)
+      c.save();c.rotate(angle)
+      for(let j=0;j<4;j++){
+        const E=.662
+        shape(canvas,.024,-E,.171,-E+.047,.116,-.253,.027,-.209)
+        shape(mix(canvas,weave,.23),.024,-E,.066,-E+.013,.056,-.24,.027,-.209)
+        lines(deep,.010,.024,-E,.171,-E+.047,.116,-.253,.027,-.209)
+        for(let k=0;k<8;k++){
+          const p=k/8,Y=-E+.042+p*.374, ww=.167-p*.052
+          lines(weave,.0065,.027,Y-.024,ww,Y)
+        }
+        lines(weave,.007,.095,-E+.024,.073,-.233)
+        for(const [yy,xx,dy] of [[-.665,.168,.049],[-.456,.14,.011],[-.209,.115,-.044]]){
+          lines(deep,.012,-.022,yy,.026,yy,xx,yy+dy)
+        }
+        lines(deep,.024,0,.025,0,-E-.019)
+        lines(trim,.006,.004,-.083,.004,-E-.013)
+        c.rotate(Math.PI/2)
       }
-      lines(weave,.007,.095,-E+.024,.073,-.233)
-      for(const [yy,xx,dy] of [[-.665,.168,.049],[-.456,.14,.011],[-.209,.115,-.044]]){
-        lines(deep,.012,-.022,yy,.026,yy,xx,yy+dy)
-      }
-      lines(deep,.024,0,.025,0,-E-.019)
-      lines(trim,.006,.004,-.083,.004,-E-.013)
-      c.rotate(Math.PI/2)
+      dot(0,0,.058,deep);dot(0,0,.039,trim);dot(0,0,.020,weave)
+      c.restore()
     }
-    disc(0,0,.058,deep);disc(0,0,.039,trim);disc(0,0,.020,weave)
-    c.restore();c.restore()
+    if(!live){c.translate(-.013,-.809);sails(c,-.50)}
+    c.restore()
+    if(live){
+      const cx=fx-F*.013, cy=fy-F*.809, r=F*.70, turn=Math.PI*2
+      const angleAt=(s,t)=>(s.angle+(s.dragging?0:(t-s.at)*turn/7000))%turn
+      const pointer=(x,y)=>Math.hypot(x-cx,y-cy)<F*.094?null:Math.atan2(y-cy,x-cx)
+      liveRect(cx-r,cy-r,cx+r,cy+r,{
+        init:()=>({angle:-.50,at:0,dragging:false,pointer:null}),
+        interval:s=>s.dragging?0:100,
+        hit:(x,y)=>Math.hypot(x-cx,y-cy)<=r,
+        down(x,y,s,t){
+          s.angle=angleAt(s,t);s.dragging=true;s.pointer=pointer(x,y)
+        },
+        move(x,y,s){
+          if(!s.dragging)return
+          const next=pointer(x,y)
+          if(next!==null&&s.pointer!==null){
+            const delta=next-s.pointer
+            s.angle=(s.angle+Math.atan2(Math.sin(delta),Math.cos(delta)))%turn
+          }
+          s.pointer=next
+        },
+        up(x,y,s,t){s.at=t;s.dragging=false;s.pointer=null},
+        paint(c,s,t){
+          c.save();c.translate(cx,cy);c.scale(F,F);sails(c,angleAt(s,t));c.restore()
+        }
+      })
+    }
 
     // Larger tulips in front of the field strips, in two clusters beside the tracks.
     const stalk=mix(green,near,.54), leaf=mix(grass,dike,.37)

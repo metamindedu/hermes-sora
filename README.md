@@ -2,15 +2,21 @@
 
 An interactive weather theme for **Hermes Desktop**. Rain splashes off the pointer and the composer, snow settles until you sweep it away, and daylight moves across twelve illustrated landscapes. The scenery fades behind messages as a conversation starts.
 
-**1.3.1 · Korean UI · Windows Desktop 1.0.4 · Manual install**
+**1.4.1 · Korean UI · Windows Desktop 1.0.4 · Manual install**
 
 [한국어 설치·사용 안내](newmeta-sora/README.md) · [Privacy and compatibility](SECURITY.md) · [Optional WeatherAPI.com module](sora-weatherapi/README.md)
 
 ![Twelve Sora landscapes: lake, pine forest, plum blossom, Seoul, Busan, Manhattan, fields, Dutch windmill, Jeju lighthouse, Gyeonghoeru, Paris and Mount Fuji](docs/gallery.png)
 
+## Split backgrounds
+
+[Download the offline split-screen comparison](https://github.com/metamindedu/hermes-sora/raw/refs/heads/main/Sora-Split.html) and move the divider to compare both modes.
+
+**통합 배경** (default) spans the visible chat tiles with a single landscape and landmark. **세션별 배경** repeats the full print in each tile. Under **배경 및 분할 화면**, follow the focused profile or pin one panorama; animation and interaction have separate controls. Layout preferences are device-local. No change to location or weather access.
+
 ## Try it without sending location data
 
-Download [Sora.html](https://github.com/metamindedu/hermes-sora/raw/refs/heads/main/Sora.html) and open the saved file locally. This standalone demo uses simulated conditions or your manual input, not live weather. Move the pointer over the water, sky or trees. Try **비** (rain), **눈** (snow), **황사** (haze) or use the time slider. The gallery button is **풍경 모아보기**.
+Download [Sora.html](https://github.com/metamindedu/hermes-sora/raw/refs/heads/main/Sora.html) and open the saved file locally. This standalone demo uses simulated conditions or your manual input, not live weather. Left-click open water, sky or trees for a brief effect. Drag the rotating sails, move the lake boat, brush the snow off Mount Fuji or click the cabin to turn its lights off. Rain and settled snow still follow the pointer. The focused scene animates one local detail; use **풍경 반응 끄기** to stop it without changing weather. Try **비** (rain), **눈** (snow), **황사** (haze) or use the time slider. The gallery button is **풍경 모아보기**.
 
 ## Install on Windows
 
@@ -37,6 +43,6 @@ node --check newmeta-sora/desktop/plugin.js
 node --test src/*-test.mjs
 ```
 
-The build produces `Sora.html`, `Sora-Desktop.zip` for manual extraction and a separate `Sora-WeatherAPI.zip`. These local build ZIPs are not GitHub's repository ZIP. The SHA-256 of the 1.3.1 Desktop `plugin.js` is `3096afcfb5b88dc1ddb27a6bf438e1a746846b195f93a8ee9731ad87f5733d61`.
+The build produces `Sora.html`, `Sora-Split.html`, `Sora-Desktop.zip` for manual extraction and a separate `Sora-WeatherAPI.zip`. These local build ZIPs are not GitHub's repository ZIP.
 
 This independent community project is not an official catalog listing. The current build relies on some Desktop layout details outside the public SDK. See [compatibility notes](SECURITY.md) before using it on another version.

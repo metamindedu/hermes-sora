@@ -22,7 +22,7 @@ function fitCanvas(canvas,w,h,budget=3000000){
   const c=canvas.getContext('2d');if(!c)return null
   c.setTransform(W/w,0,0,H/h,0,0);c.clearRect(0,0,w,h);return c
 }
-function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=h,showcase=false}){
+function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=h,showcase=false,live=null}){
   if(w<1||h<1)return
   const c=fitCanvas(canvas,w,h,2050000);if(!c)return
   const {p,day,light,glow,dawn}=clock
@@ -108,7 +108,7 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   // The ground seed does not depend on how many stars or clouds are drawn.
   z=seed+900
   if(variant>2){
-    landscape({c,w,H,kind,rand,day,light,glow,top,mid,haze,far,near,x,y,R,lamp,grad,bloom,disc,snow:['snow','mixed'].includes(weather?.kind)})
+    landscape({live,c,w,H,kind,rand,day,light,glow,top,mid,haze,far,near,x,y,R,lamp,grad,bloom,disc,snow:['snow','mixed'].includes(weather?.kind)})
   }else{
   c.fillStyle=grad(line,H,[[0,mix(haze,mid,.18)],[.48,far],[1,near]]);c.fillRect(0,line,w,H-line)
   // Split rock faces share the ridge contours, not a drifting noise texture.
@@ -135,7 +135,8 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
     const a=rand(),Y=line+H*.276*a,X=i%3?rand()*w:x+(rand()-.5)*R*(1+a*3)
     c.fillStyle=Math.abs(X-x)<R*(.7+a*1.1)?lamp+'9a':haze+'47';c.fillRect(X,Y,rand()*(w*.026)+1,.45+rand()*.74)
   }
-  if(variant===0&&w>315){
+  if(variant===0&&live)live(lakeBoat(w,H,near,ice,lit))
+  else if(variant===0&&w>315){
     const A=w*.659,B=H*.795,s=Math.min(H*.082,w*.071)
     c.save();c.translate(A,B);c.scale(s,s)
     for(const flip of [true,false]){
@@ -150,7 +151,7 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   for(let j=0;j<2;j++){c.save();if(j){c.translate(w,0);c.scale(-1,1)}const len=w*(j?.21:.32)
     c.fillStyle=near;c.beginPath();c.moveTo(0,H*.76);c.quadraticCurveTo(len*.26,H*.78,len,H*.9);c.lineTo(0,H*.94);c.fill()
     for(let i=0;i<24;i++){let u=rand()*.81;pine(len*u,H*(.8+u*.1),H*(.054+rand()**2*.27)*(1-u)*(variant===1?1.4:1))}c.restore()}
-  if(w>315&&H>140){
+  if((w>315||variant===1&&live)&&H>140){
     const s=Math.min(H*.056,w*.101);c.save();c.translate(.216*w,H*.866);c.scale(s,s)
     const timber=mix(near,'#9a5236',.51),roof=winter?ice:mix(near,'#161527',.46)
     c.fillStyle=timber;c.fillRect(0,-.64,1.22,.76);cut(timber,0,-.63,.38,-1.02,.8,-.63)
@@ -158,9 +159,10 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
     cut(roof,.35,-1.09,1.02,-1.09,1.4,-.59,.77,-.59)
     cut(ice,-.19,-.56,.36,-1.13,.81,-.56,.73,-.56,.36,-1.02,-.11,-.56)
     for(let j=0;j<4;j++){c.fillStyle='#14142940';c.fillRect(0,-.52+.16*j,.79,.028)}
-    for(const X of [.12,.47,.91]){c.fillStyle=lit;c.fillRect(X,-.44,.19,.28);c.fillStyle=near;c.fillRect(X+.084,-.44,.022,.29);c.fillRect(X,-.31,.19,.024)}
+    if(variant!==1||!live)for(const X of [.12,.47,.91]){c.fillStyle=lit;c.fillRect(X,-.44,.19,.28);c.fillStyle=near;c.fillRect(X+.084,-.44,.022,.29);c.fillRect(X,-.31,.19,.024)}
     c.fillStyle=near;c.fillRect(-.28,.08,2.5,.086);for(let j=0;j<5;j++)c.fillRect(.48+j*.4,.035,.056,.36)
-    bloom(.43,-.3,1.26,'#ffb64175');c.fillStyle=lit+'ab';for(let j=0;j<8;j++)c.fillRect(.53+Math.sin(j)*.23,.21+j*.056,.75-.064*j,.023)
+    if(variant===1&&live)live(cabinGlow(w,H,near,lit))
+    else {bloom(.43,-.3,1.26,'#ffb64175');c.fillStyle=lit+'ab';for(let j=0;j<8;j++)c.fillRect(.53+Math.sin(j)*.23,.21+j*.056,.75-.064*j,.023)}
     c.restore()
   }
   if(variant===1){
@@ -189,6 +191,7 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
     c.restore()
   }
   if(variant===2){
+    if(live)live(plumDrift(w,H))
     const twig=(a,b,dx,dy,s)=>{c.beginPath();c.moveTo(a,b);c.quadraticCurveTo(a+dx*.41,b+dy*.78,a+dx,b+dy);c.strokeStyle=near;c.lineWidth=s;c.stroke()}
     for(const side of [0,1]){
       c.save();if(side){c.translate(w,0);c.scale(-1,1)}

@@ -61,21 +61,12 @@ function soraMark(c,mark,t,dir,strength){
 }
 function soraBrush(sky,preview=false){
   const media=window.matchMedia('(prefers-reduced-motion: reduce)'),pool=[]
-  let env=null,dead=false,timer=null,last=-Infinity,lx=0,ly=0,off=null,source=null,watch=null
+  let checked=-Infinity,env=null,dead=false,timer=null,last=-Infinity,lx=0,ly=0
   function stop(){
     if(timer!==null)window.clearTimeout(timer);timer=null;last=-Infinity
     for(const p of pool)if(p.live){p.live=false;p.el.style.display='none'}
   }
-  function disconnect(){stop();off?.();off=null;watch=null}
-  function sync(){
-    if(dead||document.hidden||media.matches||!env?.enabled){disconnect();return}
-    if(source!==watch){
-      disconnect();watch=source
-      // The owner is mounted by the parent's layout effect, after the child.
-      const bind=source
-      if(bind)queueMicrotask(()=>{if(!dead&&watch===bind&&!off&&!media.matches&&!document.hidden){try{off=bind(receive)}catch{disconnect()}}})
-    }
-  }
+  function sync(){if(dead||document.hidden||media.matches||!env?.enabled)stop()}
   function make(){
     const el=document.createElement('canvas');el.setAttribute('aria-hidden','true');el.dataset.soraMark=''
     el.width=190;el.height=143
@@ -97,16 +88,28 @@ function soraBrush(sky,preview=false){
   }
   function receive(e){
     if(dead||!env?.enabled||media.matches||document.hidden||!sky.isConnected)return
-    if(e.type!=='pointer')return stop()
+    if(e.type!=='click'||e.button!==0){checked=-Infinity;return stop()}
     const {x,y}=e,{w,H,kind,day,box,empty}=env
     if(!Number.isFinite(x+y)||x<0||x>w||y<0||y>H)return stop()
-    if(!preview&&y<67)return stop()
+    if(!preview&&y<32)return stop()
     if(box&&x>=box.left-5&&x<=box.left+box.width+5&&y>=box.top-5&&y<box.bottom)return stop()
-    if(!empty&&x>Math.min(w*.14,box.left)&&x<Math.max(w*.86,box.left+box.width))return stop()
     const now=performance.now()
     if(now-last<310||((x-lx)**2+(y-ly)**2<32*32&&now-last<1150))return
-    const mark=soraMotif(kind,x/w,y/H,day);if(!mark)return
-    if(!preview&&sky.parentElement?.closest('[inert],[aria-hidden="true"]'))return stop()
+    const [u,v]=env.project?env.project(x,y):[x/w,y/H]
+    const mark=soraMotif(kind,u,v,day);if(!mark)return
+    if(!preview){
+      const bounds=sky.parentElement
+      if(bounds&&now-checked<60)return
+      if(bounds)checked=now
+      // Hit-test at most once per burst. No message contents, no global pointer listener.
+      if(bounds?.closest('[inert],[aria-hidden="true"]'))return stop()
+      if(bounds&&typeof document.elementFromPoint==='function'){
+        const rect=bounds.getBoundingClientRect()
+        if(!rect.width||!rect.height)return stop()
+        const hit=document.elementFromPoint(rect.left+x*rect.width/w,rect.top+y*rect.height/bounds.clientHeight)
+        if(!hit||!bounds.contains(hit)||hit.closest('input,textarea,button,a,select,[contenteditable="true"],[role="button"],[role="dialog"],[role="menu"],[data-sora-hud],[data-slot="composer-surface"],.composer-human-message,[data-slot="aui_assistant-message-content"],.discovery-landing-heading,p,h1,h2,h3,h4,pre,code,table'))return stop()
+      }else if(!empty&&x>Math.min(w*.14,box.left)&&x<Math.max(w*.86,box.left+box.width))return stop()
+    }
     const p=pool.find(a=>!a.live)||(pool.length<2?make():null);if(!p)return
     Object.assign(p,{live:true,start:now,ms:mark==='water'?780:890,mark,dir:last===-Infinity?(x>w/2?-1:1):x<lx?-1:1})
     last=now;lx=x;ly=y;p.el.dataset.soraMark=mark
@@ -114,8 +117,8 @@ function soraBrush(sky,preview=false){
     if(timer===null)tick()
   }
   window.addEventListener('blur',stop);document.addEventListener('visibilitychange',sync);media.addEventListener('change',sync)
-  return {receive,stop,update(o,subscribe=null){
+  return {receive,stop,update(o){
     if(!env||env.kind!==o.kind||env.empty!==o.empty||env.day!==o.day||env.w!==o.w||env.H!==o.H)stop()
-    env=o;source=subscribe;sync()
-  },dispose(){dead=true;disconnect();window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',sync);media.removeEventListener('change',sync);for(const p of pool)p.el.remove();pool.length=0}}
+    env=o;sync()
+  },dispose(){dead=true;stop();window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',sync);media.removeEventListener('change',sync);for(const p of pool)p.el.remove();pool.length=0}}
 }

@@ -18,12 +18,15 @@ themes=[theme(id,'호수','#eff5fa #11273c #fbfdff #dceaf3 #384e65 #074f78 #ffff
 def read(f):return (src/f).read_text(encoding='utf8')
 def put(p,text):p.write_text(text,encoding='utf8',newline='\n')
 header='\n'.join('const '+name+' = '+json.dumps(t,ensure_ascii=False,separators=(',',':'))+';' for name,t in zip(['THEME','FOREST','PLUM'],themes))+'\nconst PACK=[THEME,FOREST,PLUM]\n'
-shared=header+'\n'.join(read(f) for f in ['sky.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','motion.js','brush.js'])
-plugin="import * as SDK from '@hermes/plugin-sdk'\nimport * as React from 'react'\n"+shared+read('source.js')+read('reading.js')+read('host.js')
+shared=header+'\n'.join(read(f) for f in ['sky.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','motion.js','brush.js','living.js','nature.js'])
+plugin="import * as SDK from '@hermes/plugin-sdk'\nimport * as React from 'react'\n"+shared+read('source.js')+read('reading.js')+read('panorama.js')+read('host.js')
 put(pkg/'desktop/plugin.js',plugin)
 preview=shared[:shared.index('async function weatherAt(')]+shared[shared.index('function sample(kind,'):]
 assert 'fetch(' not in preview
 put(root/'Sora.html',read('preview.html').replace('/* SORA */',preview+read('preview.js')))
+split=read('split-demo.html').replace('/* SORA */',preview+read('split-demo.js'))
+assert 'fetch(' not in split and '/* SORA */' not in split
+put(root/'Sora-Split.html',split)
 with zipfile.ZipFile(root/'Sora-Desktop.zip','w',zipfile.ZIP_DEFLATED) as z:
     z.write(pkg/'desktop/plugin.js',id+'/plugin.js');z.write(pkg/'README.md',id+'/README.md')
 with zipfile.ZipFile(root/'Sora-Desktop.zip') as z:

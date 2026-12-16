@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 // Exercise the real registered Tile with an inert host. Only the identity of
 // the session's bottom spacer, not the wheel direction, belongs to Sora.
-const js=readFileSync(new URL('./host.js',import.meta.url),'utf8').replace('export default {','const plugin = {')
+const js=readFileSync(new URL('./panorama.js',import.meta.url),'utf8')+'\n'+readFileSync(new URL('./host.js',import.meta.url),'utf8').replace('export default {','const plugin = {')
 function mount(){
   const theme={name:'newmeta-sora',customCSS:'test',colors:{primary:'#123456'}}
   const view={theme,themeName:theme.name}, rows=[],requests=[]

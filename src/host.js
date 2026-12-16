@@ -57,10 +57,18 @@ function createWindowScene(){
   return {mount(t){const id='ledge-'+(++serial);tiles.set(id,t);return ()=>{tiles.delete(id);stage()}},stage,dispose(){dead=true;tiles.clear();release()}}
 }
 function activate(ctx){
-  const pool=createWindowScene(),listeners=new Set(),scope=crypto.randomUUID()
+  const pool=createWindowScene(),prints=windowPrints(),listeners=new Set(),scope=crypto.randomUUID()
   let ver=0,disposed=false,life=new AbortController()
   let attempt=null
-  let snapshot={point:readSource(ctx.storage),sample:null,local:null,paused:false,brush:true,hud:true,strength:1,epoch:0,now:Date.now(),visible:!document.hidden,saveError:false}
+  function readLayout(){try{return splitOptions(ctx.storage?.get(SPLIT_KEY,null))}catch{return splitOptions(null)}}
+  function setLayout(delta){
+    if(disposed)return
+    const layout=splitOptions({...get().layout,...delta})
+    let layoutError=false
+    try{ctx.storage.set(SPLIT_KEY,layout);layoutError=JSON.stringify(ctx.storage.get(SPLIT_KEY,null))!==JSON.stringify(layout)}catch{layoutError=true}
+    change({layout,layoutError})
+  }
+  let snapshot={layout:readLayout(),layoutError:false,point:readSource(ctx.storage),sample:null,local:null,paused:false,brush:true,hud:true,strength:1,epoch:0,now:Date.now(),visible:!document.hidden,saveError:false}
   const subscribe=notify=>{listeners.add(notify);return ()=>listeners.delete(notify)}
   const get=()=>snapshot
   function change(patch){if(disposed)return;snapshot={...snapshot,...patch};listeners.forEach(f=>f())}
@@ -129,7 +137,7 @@ function activate(ctx){
     return h(Tile,{key:tile.sessionId??'new',tile,view})
   }
   function Tile({tile,view}){
-    const {s,wx,clock,status,i}=useStation(view),{look}=useLook(),variant=look<0?i:look,tone=SCENES[variant][2],dark=(view.renderedMode??view.resolvedMode)==='dark'
+    const {s,wx,clock,status,i}=useStation(view),{look}=useLook(),variant=s.layout.mode==='wide'&&s.layout.pin>=0?s.layout.pin:look<0?i:look,tone=SCENES[variant][2],dark=(view.renderedMode??view.resolvedMode)==='dark'
     const node=React.useRef(null),rec=React.useRef({})
     React.useLayoutEffect(()=>{
       const el=node.current, surface=el?.closest('[data-chat-surface]'),bounds=surface?.querySelector('[data-slot="composer-bounds"]')
@@ -137,10 +145,10 @@ function activate(ctx){
       const sky=document.createElement('canvas');sky.setAttribute('aria-hidden','true')
       Object.assign(sky.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'-1'})
       const t=rec.current;Object.assign(t,{el,sky,bounds});bounds.appendChild(sky);t.reader=readingLayer(surface,bounds)
-      t.last=null;t.brush=soraBrush(sky)
+      const unprint=prints.mount(t)
       const leave=pool.mount(t),observer=new ResizeObserver(()=>t.paint?.());observer.observe(bounds)
       const unwatch=watchBlank(t,surface)
-      function clean(){t.brush?.dispose();t.brush=null;unwatch();observer.disconnect();leave();t.reader.remove();sky.remove();t.paint=null;t.sky=null}
+      function clean(){unprint();unwatch();observer.disconnect();leave();t.reader.remove();sky.remove();t.paint=null;t.sky=null}
       cleanups.add(clean);return ()=>{if(cleanups.delete(clean))clean()}
     },[])
     React.useLayoutEffect(()=>{
@@ -151,17 +159,15 @@ function activate(ctx){
       t.sky.dataset.soraSky=PACK[i].name;t.sky.dataset.soraView=variant<3?PACK[variant].name:SCENES[variant][0]
       t.paint=()=>{
         if(!t.sky)return
-        if(document.hidden){t.brush.stop();return}
-        const width=t.bounds.clientWidth,height=t.bounds.clientHeight
         const claimed=t.el.closest('[data-chat-surface]')?.hasAttribute('data-chat-empty-owned')
         const empty=!tile.busy&&!!(tile.landing||t.blank)&&!claimed
         t.sky.dataset.soraState=empty?'empty':'reading'
-        const sig=[width,height,i,variant,dark,empty,empty?0:tile.composer.top,Math.floor(s.now/60000),s.epoch,wx?.time,wx?.kind,wx?.cloud,wx?.dust,clock.phase,window.devicePixelRatio].join('|')
-        if(t.last!==sig||!t.sky.dataset.ready)try{t.sky.style.display='';t.horizon=paintSky(t.sky,width,height,{clock,weather:wx,dark,variant,base:look<0?view.theme.colors.background:PACK[tone][dark?'darkColors':'colors'].background,landing:empty,room:tile.composer.top});t.last=sig;t.sky.dataset.ready='1'}catch{t.horizon=0;t.sky.style.display='none'}
-        const enabled=!!(t.horizon&&s.brush&&!s.paused&&tile.focused&&!tile.busy&&!tile.scrolledUp&&member(view.themeName)===i&&
-          !claimed&&typeof tile.onActivity==='function'&&width>=236&&height>=210&&t.fx.kind==='none'&&!t.fx.dust)
-        const box={...tile.composer,bottom:tile.landing?tile.composer.top+Math.min(195,height*.29):height}
-        t.brush.update({enabled,empty,kind:SCENES[variant][0],w:width,H:t.horizon,day:clock.day,box,strength:s.strength*(empty?1:.48)},enabled?tile.onActivity:null)
+        const base=look<0&&variant===i?view.theme.colors.background:PACK[tone][dark?'darkColors':'colors'].background
+        t.art={empty,claimed,mode:s.layout.mode,options:{clock,weather:wx,dark,variant,base},
+          key:[i,variant,dark,base,Math.floor(s.now/60000),s.epoch,wx?.time,wx?.kind,wx?.cloud,wx?.dust,clock.phase,window.devicePixelRatio].join('|'),
+          env:{enabled:s.brush&&!s.paused&&member(view.themeName)===i,animate:s.layout.animate,interact:s.layout.interact,
+            kind:SCENES[variant][0],day:clock.day,strength:s.strength*(empty?1:.83)}}
+        prints.stage()
       }
       t.paint();pool.stage()
     })
@@ -267,11 +273,22 @@ function activate(ctx){
       }catch{say('저장되지 않았습니다. 앱의 저장 공간을 확인해 주세요.')}
     }
     const disabled=i<0||member(view.themeName)!==i
+    const layout=s.layout,wide=layout.mode==='wide'
+    const switcher=(label,selected,delta)=>h('button',{type:'button','aria-pressed':selected,
+      onClick:()=>setLayout(delta),style:{...buttonStyle,flex:'1 1 120px',minHeight:38,
+        ...(selected?{color:'var(--dt-primary-foreground,var(--primary-foreground))',background:'var(--dt-primary,var(--primary))'}:{})}},label)
     const connect=p=>{msg('');select(p)}
     const sub=(text)=>h('div',{style:{fontSize:12,color:'var(--ui-text-secondary,var(--muted-foreground))',lineHeight:1.65,overflowWrap:'anywhere'}},text)
     const heading=text=>h('h3',{style:{fontSize:15,fontWeight:650,marginTop:22,marginBottom:6}},text)
     return h('section',{style:{maxWidth:650,padding:'4px 6px 24px',lineHeight:1.6,fontSize:13,color:'var(--dt-foreground,var(--foreground))',wordBreak:'keep-all',overflowWrap:'anywhere'}},
       h('strong',{style:{fontSize:21}},'소라 · 창가의 날씨'),
+      heading('배경 및 분할 화면'),
+      line(switcher('통합 배경',wide,{mode:'wide'}),switcher('세션별 배경',!wide,{mode:'tile'})),
+      sub(wide?'기본값 · 분할된 대화 영역 전체에 해와 달, 풍경을 한 번만 그립니다.':'각 대화에 풍경 전체를 표시합니다. 움직임은 선택한 대화에서만 재생합니다.'),
+      wide&&line(h('label',null,'통합 배경 기준　',h('select',{value:layout.pin,'aria-label':'통합 배경 기준',style:{...buttonStyle,maxWidth:'100%'},onChange:e=>setLayout({pin:Number(e.target.value)})},h('option',{value:-1},'활성 프로필 따르기'),SCENES.map(([id,label],n)=>h('option',{key:id,value:n},'고정 · '+label))))),
+      line(...[['animate','랜드마크 자동 움직임'],['interact','마우스 상호작용']].map(([id,name])=>h('label',{key:id,style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},h('input',{type:'checkbox',checked:layout[id],onChange:e=>setLayout({[id]:e.target.checked})}),name))),
+      sub('이 기기의 소라 창에 공통으로 저장됩니다. 비·눈의 커서 효과와 날씨 연결은 바뀌지 않습니다.'),
+      s.layoutError&&h('div',{role:'alert'},'저장하지 못해 이 창에만 적용했습니다.'),
       heading('이 창의 날씨'),h('div',{role:'status'},disabled?'먼저 외관에서 소라 테마를 선택하세요.':status||(wx?wx.label+' · '+report(wx,clock).join(' / '):'연결 안 됨 · 기기 시각으로 하늘만 표시')),
       wx?.offline&&sub(offlineCaption(wx,s.now)),
       wx&&!wx.demo&&!wx.offline&&sub(`현지 날씨 ${stamp(wx.time,wx.offset)} · 대기 ${stamp(wx.airTime,wx.offset)} · ${wx.pm10==null||wx.pm25==null?'일부 대기 정보 없음':wx.dust?'먼지 효과 켜짐':'먼지 효과 없음'}`),
@@ -288,26 +305,27 @@ function activate(ctx){
       line(act(s.point==='weatherapi'?'개인 키 다시 확인':'개인 키로 자동 연결',()=>connect('weatherapi'),s.point==='weatherapi',disabled||!defaultGateway())),
       sub(defaultGateway()?'개인 키 선택 시 기존 IP 추정과 Open-Meteo 연결은 중단됩니다. 문제가 생겨도 다른 제공자로 자동 전환하지 않습니다.':'개인 키 연결은 로컬 default 게이트웨이가 열려 있을 때만 가능합니다.'),
       heading('수동 모드'),h(LocalPanel,{key:s.epoch,disabled,s}),
-      heading('프로필별 풍경'),sub('외관에서 소라를 고른 뒤 이곳에서 대화 배경과 정보창 강조색을 별도로 저장하세요. 분할 화면은 포커스된 대화의 설정을 따릅니다. 앱 전체의 밝기와 색상은 설정 → 외관에서 선택합니다.'),
+      heading('프로필별 풍경'),sub('외관에서 소라를 고른 뒤 이곳에서 대화 배경과 정보창 강조색을 별도로 저장하세요. 고정 풍경을 선택한 경우 프로필 설정보다 우선합니다. 앱 전체의 밝기와 색상은 설정 → 외관에서 선택합니다.'),
       key?h('div',null,h('div',{style:{marginTop:8}},'저장 대상 · '+owner.profile),line(act('외관 따르기',()=>saveScene(-1),look===-1,disabled)),h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,135px),1fr))',gap:8}},SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:look===index,disabled,chooseScene:saveScene}))),feedback&&sub(feedback)):sub('로컬 대화의 프로필이 확인되면 배경을 저장할 수 있습니다.'),
       heading('효과와 정보창'),line(act(s.paused?'움직임 재개':'움직임 정지',()=>change({paused:!get().paused})),act(s.hud?'정보창 숨기기':'정보창 표시',()=>change({hud:!get().hud})),act('잔잔하게',()=>change({strength:.56}),s.strength<1),act('보통',()=>change({strength:1}),s.strength===1)),
       sub('실시간 정보창을 누르면 기본 브라우저에서 네이버 날씨(기본) 또는 WeatherAPI.com(개인 키)이 열립니다. 지역과 키는 링크에 포함하지 않습니다. 눈이 쌓인 곳을 쓸어 보세요. 시스템 동작 줄이기가 우선합니다.'),
       line(act(s.brush?'풍경 반응 끄기':'풍경 반응 켜기',()=>change({brush:!get().brush}))),
-      sub('새 대화에서 하늘과 물가, 꽃가지를 마우스로 쓸어 보세요. 대화 중에는 양옆 여백에서만, 비·눈·먼지 효과가 없을 때 반응합니다. 이 창에서만 설정됩니다.'),
+      sub('빈 풍경을 왼쪽 클릭하면 별빛·꽃잎·물결이 나타납니다. '+sceneTips[wide&&layout.pin>=0?layout.pin:look<0?Math.max(0,i):look]+' 풍경 반응을 끄면 랜드마크도 멈춥니다.'),
       heading('날씨 시연 · 자동 연결 끄기'),line(...[['맑음','none'],['비','rain'],['눈','snow'],['먼지','none',true],['비와 먼지','rain',true]].map(([name,k,d])=>act(name,()=>select(null,sample(k,d)),false,disabled))),sub('시연에서 실제 날씨로 돌아가려면 위에서 지역을 다시 연결하세요.'))
   }
   function pulse(){if(!document.hidden)change({now:Date.now(),visible:true})}
-  ctx.addEventListener(window,'storage',e=>{if(e.key==='hermes.plugin.'+THEME.name+'.'+SOURCE_KEY||e.key===null){if(e.newValue==null)select(null,null,null,false);else syncSource();return}const key=keyFor(owners?.get?.());if(key&&(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+key))change({})})
+  ctx.addEventListener(window,'storage',e=>{if(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+SPLIT_KEY)change({layout:readLayout(),layoutError:false});if(e.key==='hermes.plugin.'+THEME.name+'.'+SOURCE_KEY||e.key===null){if(e.newValue==null)select(null,null,null,false);else syncSource();return}const key=keyFor(owners?.get?.());if(key&&(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+key))change({})})
+  ctx.addEventListener(window,'resize',prints.stage)
   ctx.setInterval(pulse,30000)
   ctx.addEventListener(document,'visibilitychange',()=>document.hidden?change({visible:false}):pulse())
-  ctx.onDispose(()=>{disposed=true;attempt=null;life.abort();snapshot={...snapshot,local:null,sample:null,point:null};for(const fn of cleanups)fn();cleanups.clear();pool.dispose();listeners.clear()})
+  ctx.onDispose(()=>{disposed=true;attempt=null;life.abort();snapshot={...snapshot,local:null,sample:null,point:null};for(const fn of cleanups)fn();cleanups.clear();pool.dispose();prints.dispose();listeners.clear()})
   ctx.register({id:'weather',area:SDK.CHAT_OVERLAY_AREA,render:Overlay})
   ctx.registerSettingsPage({id:'sky',title:'소라 · 창가의 날씨',icon:'cloud',render:Settings})
   ctx.register({id:'sora-settings',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.settings',label:'소라: 날씨 연결 및 효과 설정',run:()=>SDK.host.navigate(SDK.pluginSettingsHref(THEME.name))}})
   ctx.register({id:'sora-pause',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.pause',label:'소라: 움직임 정지 또는 재개',run:()=>change({paused:!get().paused})}})
 }
 export default {
-  id: THEME.name, name: THEME.label, version:'1.3.1',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
+  id: THEME.name, name: THEME.label, version:'1.4.1',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
   register(ctx){
     for(const data of PACK)ctx.register({id:data.name,area: SDK.THEMES_AREA,data})
     if(SDK.CHAT_OVERLAY_AREA&&SDK.useChatOverlay&&SDK.useTheme&&SDK.useQuery&&SDK.PALETTE_AREA&&SDK.pluginSettingsHref&&ctx.registerSettingsPage&&ctx.addEventListener&&ctx.onDispose&&ctx.setInterval)activate(ctx)
