@@ -3089,6 +3089,12 @@ async function keyRequest(signal){
 // No message text, attributes containing identifiers, or editor values are read.
 // Limit the effect to our mounted, docked surface, even with two split chats.
 const readingCSS=`
+[data-sora-pick]:is(:hover,:focus-visible),[data-sora-gallery] button:focus-visible { outline:2px solid var(--sora-tone); outline-offset:2px; }
+[data-sora-gallery]::backdrop { background:#07152178; }
+[data-sora-gallery] button:hover:not(:disabled) { box-shadow:0 0 0 2px var(--sora-tone); }
+[data-sora-gallery] button[aria-pressed=true] { box-shadow:0 0 0 2px var(--sora-tone); }
+[data-sora-gallery] canvas { height:auto; }
+
 [data-chat-surface]:has([data-sora-tile]) [data-slot="aui_assistant-message-content"] {
   box-sizing:border-box;
   min-width:0;
@@ -3481,7 +3487,7 @@ function activate(ctx){
     return h(Tile,{key:tile.sessionId??'new',tile,view})
   }
   function Tile({tile,view}){
-    const {s,wx,clock,status,i}=useStation(view),{look}=useLook(),variant=s.layout.mode==='wide'&&s.layout.pin>=0?s.layout.pin:look<0?i:look,tone=SCENES[variant][2],dark=(view.renderedMode??view.resolvedMode)==='dark'
+    const {s,wx,clock,status,i}=useStation(view),target=useLook(),{look}=target,variant=s.layout.mode==='wide'&&s.layout.pin>=0?s.layout.pin:look<0?i:look,tone=SCENES[variant][2],dark=(view.renderedMode??view.resolvedMode)==='dark'
     const node=React.useRef(null),rec=React.useRef({})
     React.useLayoutEffect(()=>{
       const el=node.current, surface=el?.closest('[data-chat-surface]'),bounds=surface?.querySelector('[data-slot="composer-bounds"]')
@@ -3519,7 +3525,8 @@ function activate(ctx){
     const eligible=tile.focused&&s.hud&&tile.width>=236&&tile.composer.top>100
     // Hiding the HUD must not shrink the scroll range and swallow the first wheel step.
     const right=tile.landing?11:Math.max(10,Math.min(tile.width-226,tile.width-tile.composer.left-tile.composer.width+6))
-    const space=Math.floor(tile.width-right-10),wide=space>=715,tiny=space<320,micro=space<275
+    const available=Math.floor(tile.width-right-10),compact=available<430,space=available-(compact?38:70)
+    const wide=space>=715,tiny=space<330,micro=space<275,tight=space<220
     SDK.useChatOverlay(eligible&&!tile.landing?(wide?52:72):0)
     const show=eligible&&!tile.scrolledUp
     const lines=status?[status,'소라 · 설정에서 확인']:report(wx,clock)
@@ -3544,9 +3551,9 @@ function activate(ctx){
     const ink=PACK[tone][dark?'darkColors':'colors'].foreground
     const panel=PACK[tone][dark?'darkColors':'colors'].card
     const clip={overflow:'hidden',textOverflow:'ellipsis',minWidth:0,whiteSpace:'nowrap'}
-    const row={display:'flex',alignItems:'center',minWidth:0,whiteSpace:'nowrap',gap:tiny?5:9}
+    const row={display:'flex',alignItems:'center',minWidth:0,whiteSpace:'nowrap',gap:tight?3:tiny?5:9}
     const label={color:muted,fontSize:tiny?10:11,fontWeight:550}
-    const icon=site&&h('span',{'data-sora-link':'','aria-hidden':true,style:{fontSize:14,lineHeight:'16px',fontWeight:650,color:accent}},'↗')
+    const icon=site&&!tight&&h('span',{'data-sora-link':'','aria-hidden':true,style:{fontSize:14,lineHeight:'16px',fontWeight:650,color:accent}},'↗')
     const fmt=(v,unit='')=>v==null?'—':(wx.offline?Number(v.toFixed(1)):Math.round(v))+unit
     function air(name,v,limit){
       const warn=v!=null&&v>=limit
@@ -3559,7 +3566,7 @@ function activate(ctx){
     const main=reading?h('span',{'data-sora-summary':'',style:{...row,justifyContent:'space-between'}},
       city,region.startsWith('IP · ')&&!tiny&&h('span',{style:{...label,fontSize:10,marginLeft:-6}},'추정'),
       h('span',{style:{...row,gap:5,flex:'none'}},!tiny&&h('span',{style:label},clock.phase),wx.text,h('strong',{style:{fontSize:tiny?12:14,fontWeight:750}},fmt(wx.temp,'°C'))),
-      h('span',{style:{...row,gap:4,flex:'none'}},h('span',{style:label},'습도'),h('b',null,fmt(wx.humidity,'%'))),
+      h('span',{style:{...row,gap:tight?1:4,flex:'none'}},!tight&&h('span',{style:label},'습도'),h('b',{'aria-label':'습도 '+fmt(wx.humidity,'%')},fmt(wx.humidity,'%'))),
       !wide&&!micro&&h('span',{style:label},wx.demo?'':wx.offline?localClock(wx.time):stamp(wx.time,wx.offset)),!wide&&icon)
       :h('span',{style:{...row,...clip}},city,h('span',{style:clip},status|| (wx?.offline?lines[1]:'날씨 연결 꺼짐')))
     const airRow=reading&&h('span',{'data-sora-particles':'',style:{...row,flex:'none',justifyContent:'space-between',...(wide?{borderLeft:'1px solid color-mix(in srgb,'+muted+' 28%,transparent)',paddingLeft:11}:{})}},
@@ -3567,17 +3574,78 @@ function activate(ctx){
       h('span',{style:label},'µg/m³'),wide&&caption&&h('span',{style:{...label,marginLeft:4}},caption),wide&&icon)
     return h('div',{ref:node,'data-sora-tile':'',style:{position:'absolute',inset:0,pointerEvents:'none',userSelect:'none'}},
       h('style',null,readingCSS),
-      show&&h(site?'button':'div',{'data-sora-hud':'',title:detail,'aria-label':detail,...(site?{type:'button',onClick:openForecast}:{role:'group'}),
-        style:{position:'absolute',...(tile.landing?{top:10}:{bottom:Math.max(0,tile.height-tile.composer.top+16)}),right,
-          '--sora-tone':accent,pointerEvents:site?'auto':'none',cursor:site?'pointer':'default',appearance:'none',boxSizing:'border-box',fontFamily:'inherit',
+      show&&h('div',{'data-sora-weather-row':'',style:{position:'absolute',...(tile.landing?{top:10}:{bottom:Math.max(0,tile.height-tile.composer.top+16)}),right,display:'flex',alignItems:'stretch',gap:6,maxWidth:available}},
+        h(site?'button':'div',{'data-sora-hud':'',title:detail,'aria-label':detail,...(site?{type:'button',onClick:openForecast}:{role:'group'}),
+        style:{minWidth:0,'--sora-tone':accent,pointerEvents:site?'auto':'none',cursor:site?'pointer':'default',appearance:'none',boxSizing:'border-box',fontFamily:'inherit',
           background:panel,border:'1px solid color-mix(in srgb,'+accent+' 29%,'+panel+')',borderRadius:11,color:ink,
-          display:'flex',flexDirection:wide?'row':'column',gap:wide?11:3,padding:tiny?'4px 7px':'5px 10px',lineHeight:'18px',textAlign:'left',fontSize:tiny?11:12,fontWeight:550,fontVariantNumeric:'tabular-nums',width:'max-content',maxWidth:space}},
-          main,airRow))
+          display:'flex',flexDirection:wide?'row':'column',gap:wide?11:3,padding:tight?'4px 4px':tiny?'4px 7px':'5px 10px',lineHeight:'18px',textAlign:'left',fontSize:tiny?11:12,fontWeight:550,fontVariantNumeric:'tabular-nums',width:'max-content',maxWidth:space}},
+          main,airRow),
+        member(view.themeName)===i&&s.visible&&h(QuickScene,{target,variant,layout:s.layout,compact,accent,ink,panel,muted})))
   }
   const cleanups=new Set()
   const buttonStyle={font:'inherit',fontSize:13,background:'var(--theme-card-seed,var(--card))',color:'var(--dt-foreground,var(--foreground))',border:'1px solid var(--dt-border,var(--border))',borderRadius:9,padding:'7px 11px',maxWidth:'100%',cursor:'pointer'}
   const act=(text,fn,selected=false,disabled=false)=>h('button',{type:'button',onClick:fn,disabled,style:{...buttonStyle,...(selected?{color:'var(--dt-primary-foreground,var(--primary-foreground))',background:'var(--dt-primary,var(--primary))'}:{}),opacity:disabled?.5:1}},text)
   const line=(...children)=>h('div',{style:{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',margin:'10px 0'}},...children)
+  function storeScene(key,look,index,say){
+      if(disposed||!key||keyFor(owners?.get?.())!==key)return say('대상 프로필을 다시 확인하세요.')
+      try{
+        if(ctx.storage.get(key,-1)!==look)return say('설정이 바뀌었습니다. 페이지를 다시 열어 주세요.')
+        ctx.storage.set(key,index)
+        if(ctx.storage.get(key,null)!==index)throw Error('storage')
+        change({});say('');return true
+      }catch{say('저장되지 않았습니다. 앱의 저장 공간을 확인해 주세요.')}
+  }
+  // One trigger on the focused tile. The native top layer escapes clipped split panes.
+  function QuickScene({target,variant,layout,compact,accent,ink,panel,muted}){
+    const [scope,toggle]=React.useState(null),[error,fail]=React.useState('')
+    const dialog=React.useRef(null),trigger=React.useRef(null)
+    const {key,owner,look}=target,pinned=layout.mode==='wide'&&layout.pin>=0
+    const enabled=pinned||!!key
+    const identity=JSON.stringify([key,layout.mode,layout.pin,look])
+    const open=scope===identity
+    React.useLayoutEffect(()=>{if(scope!==null&&!open)toggle(null)},[scope,open])
+    const end=()=>{dialog.current?.close();toggle(null);trigger.current?.focus({preventScroll:true})}
+    React.useLayoutEffect(()=>{
+      const el=dialog.current
+      if(!open||!el||disposed)return
+      const close=()=>el.close()
+      cleanups.add(close);el.showModal()
+      return ()=>{cleanups.delete(close);close()}
+    },[open])
+    function choose(index){
+      if(disposed||!dialog.current?.open||!enabled||document.hidden)return
+      const saved=readLayout()
+      if(saved.mode!==layout.mode||saved.pin!==layout.pin||get().layout!==layout){
+        fail('배경 설정이 바뀌었습니다. 닫고 다시 열어 주세요.');return
+      }
+      if(pinned){
+        if(JSON.stringify(saved)!==JSON.stringify(layout))return fail('설정이 바뀌었습니다. 다시 열어 주세요.')
+        setLayout({pin:index})
+        if(get().layoutError)SDK.host.notify?.({kind:'error',message:'저장하지 못해 이 창에만 적용했습니다.'})
+      }else if(!storeScene(key,look,index,fail))return
+      end()
+    }
+    const name=SCENES[variant][1]
+    const border='1px solid color-mix(in srgb,'+accent+' 29%,'+panel+')'
+    const control={background:panel,border,borderRadius:10,pointerEvents:'auto',color:accent,cursor:'pointer',fontFamily:'inherit',fontSize:12,fontWeight:650,display:'inline-flex',gap:5,alignItems:'center',justifyContent:'center',lineHeight:1.25,whiteSpace:'nowrap',boxSizing:'border-box',padding:0}
+    return h(React.Fragment,null,
+      h('button',{ref:trigger,type:'button','data-sora-pick':'','aria-label':'배경 변경','aria-haspopup':'dialog','aria-expanded':open,title:'배경 변경 · '+name,
+        style:{...control,width:compact?32:64,flex:'none',minHeight:30,alignSelf:'stretch','--sora-tone':accent},
+        onClick:e=>{e.stopPropagation();if(!disposed){fail('');toggle(identity)}}},
+        h('svg',{'aria-hidden':true,width:17,height:17,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 16l5-5 4 4 3-3 6 6M16 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z'})),!compact&&'배경'),
+      open&&h('dialog',{ref:dialog,role:'dialog','aria-modal':true,'aria-label':'배경 변경','data-sora-gallery':'',
+        onCancel:e=>{e.preventDefault();end()},onClick:e=>{e.stopPropagation();if(e.target===dialog.current){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)end()}},
+        style:{pointerEvents:'auto',position:'fixed',inset:0,margin:'auto',width:'min(646px,94vw)',maxWidth:'94vw',maxHeight:'min(86vh,710px)',padding:0,border,borderRadius:18,background:panel,color:ink,fontFamily:'inherit',boxSizing:'border-box',overflow:'auto',overscrollBehavior:'contain',boxShadow:'0 16px 56px #06142738','--sora-tone':accent}},
+        h('div',{style:{position:'sticky',top:0,background:panel,padding:'14px 16px 10px',zIndex:1,borderBottom:border}},
+          h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}},h('strong',{style:{fontSize:17}},'배경 변경'),h('button',{type:'button',onClick:end,style:{...control,padding:'6px 11px'}},'닫기')),
+          h('div',{style:{color:muted,fontSize:12,lineHeight:1.5,marginTop:4,overflowWrap:'anywhere'}},pinned?'이 기기의 통합 배경 · 고정':key?'프로필 · '+owner.profile:'로컬 프로필을 확인할 수 없어 미리보기만 가능합니다.','  /  ',name),
+          error&&h('div',{role:'alert',style:{fontSize:12,marginTop:5}},error)),
+        h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,124px),1fr))',padding:14,gap:10}},
+          SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:index===variant,disabled:!enabled,chooseScene:choose}))),
+        h('div',{style:{padding:'0 14px 14px',display:'flex',alignItems:'center',flexWrap:'wrap',gap:10}},
+          enabled&&h('button',{type:'button',style:{...control,padding:'8px 10px'},onClick:()=>choose(-1)},pinned?'활성 프로필 따르기':'외관 따르기'),
+          h('span',{style:{color:muted,fontSize:12}},'배경을 바꿔도 날씨 위치는 유지됩니다.'))))
+  }
   function SceneButton({index,selected,disabled,chooseScene}){
     const image=React.useRef(null),[kind,label,tone,group]=SCENES[index]
     React.useLayoutEffect(()=>{
@@ -3607,15 +3675,7 @@ function activate(ctx){
   function Settings(){
     const view=SDK.useTheme(),{s,i,wx,clock,status}=useStation(view),[city,setCity]=React.useState(()=>String(Math.max(0,places.indexOf(s.point)))),[lat,A]=React.useState(''),[lon,B]=React.useState(''),[error,msg]=React.useState('')
     const {owner,key,look}=useLook(),[feedback,say]=React.useState('')
-    const saveScene=index=>{
-      if(disposed||!key||keyFor(owners.get())!==key)return say('대상 프로필을 다시 확인하세요.')
-      try{
-        if(ctx.storage.get(key,-1)!==look)return say('설정이 바뀌었습니다. 페이지를 다시 열어 주세요.')
-        ctx.storage.set(key,index)
-        if(ctx.storage.get(key,null)!==index)throw Error('storage')
-        change({});say('')
-      }catch{say('저장되지 않았습니다. 앱의 저장 공간을 확인해 주세요.')}
-    }
+    const saveScene=index=>storeScene(key,look,index,say)
     const disabled=i<0||member(view.themeName)!==i
     const layout=s.layout,wide=layout.mode==='wide'
     const switcher=(label,selected,delta)=>h('button',{type:'button','aria-pressed':selected,
@@ -3669,7 +3729,7 @@ function activate(ctx){
   ctx.register({id:'sora-pause',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.pause',label:'소라: 움직임 정지 또는 재개',run:()=>change({paused:!get().paused})}})
 }
 export default {
-  id: THEME.name, name: THEME.label, version:'1.5.0',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
+  id: THEME.name, name: THEME.label, version:'1.5.1',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
   register(ctx){
     for(const data of PACK)ctx.register({id:data.name,area: SDK.THEMES_AREA,data})
     if(SDK.CHAT_OVERLAY_AREA&&SDK.useChatOverlay&&SDK.useTheme&&SDK.useQuery&&SDK.PALETTE_AREA&&SDK.pluginSettingsHref&&ctx.registerSettingsPage&&ctx.addEventListener&&ctx.onDispose&&ctx.setInterval)activate(ctx)

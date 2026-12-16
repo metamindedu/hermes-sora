@@ -18,7 +18,7 @@ function draw(){
  const now=new Date();if(!local)now.setHours(0,+$('#day').value,0,0)
  const wx=local?offlineWeather(local,+now):sample(kind,dust),clock=sunPath(+now,wx),[one,two]=report(wx,clock)
  $('#time').textContent=now.toTimeString().slice(0,5);$('#phase').textContent=local?offlineCaption(wx,+now):clock.phase+'  /  '+(dust?'먼지 나쁨':'먼지 좋음')
- $('#now').textContent=one;$('#air').textContent=two
+ $('#quick').title='배경 변경 · '+SCENES[variant][1];$('#now').textContent=one;$('#air').textContent=two
  $('#hint').textContent=local?wx.label+' · PC 시각 기준 / '+(wx.expired?'관측값이 만료됐습니다.':wx.hasObservation?'직접 입력한 값은 1시간 동안 표시됩니다.':'좌표로 하늘을 계산합니다. 날씨는 입력하지 않았습니다.'):paused?'움직임이 멈췄습니다. 재개를 누르면 다시 반응합니다.':sceneTips[variant]+(kind==='snow'?' · 커서를 멈추면 눈이 쌓입니다.':kind==='rain'?' · 빗방울은 커서에서도 튑니다.':' · 빈 배경은 왼쪽 클릭')
  localButton.setAttribute('aria-pressed',!!local);again.hidden=!local;$('#day').hidden=!!local
  $('#dust').hidden=!!local;$('#dust').setAttribute('aria-pressed',dust);$('#pause').textContent=paused?'재개':'정지';$('#mode').textContent=dark?'밝게 보기':'어둡게 보기'
@@ -29,7 +29,7 @@ function draw(){
  if(H)sky.style.maskImage=`linear-gradient(black ${Math.floor(H*.89)}px,transparent ${Math.floor(H)}px)`
  animation.update(effect(wx,dark,paused,1.1))
 }
-$('#browse').onclick=()=>{
+$('#quick').onclick=$('#browse').onclick=()=>{
  const grid=$('#grid');grid.replaceChildren()
  SCENES.forEach(([,label,tone,group],i)=>{
   const btn=document.createElement('button'),img=document.createElement('canvas'),name=document.createElement('span');name.textContent=label;btn.append(img,name);grid.append(btn);btn.setAttribute('aria-pressed',Number(looks.value)===i)

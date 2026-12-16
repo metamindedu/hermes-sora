@@ -2,11 +2,13 @@
 
 An interactive weather theme for **Hermes Desktop**. Rain splashes off the pointer and the composer, snow settles until you sweep it away, and daylight moves across twelve illustrated landscapes. The scenery fades behind messages as a conversation starts.
 
-**1.5.0 · Korean UI · Windows Desktop 1.0.4 · Manual install**
+**1.5.1 · Korean UI · Windows Desktop 1.0.4 · Manual install**
 
 [한국어 설치·사용 안내](newmeta-sora/README.md) · [Privacy and compatibility](SECURITY.md) · [Optional WeatherAPI.com module](sora-weatherapi/README.md)
 
 ![Twelve Sora landscapes: lake, pine forest, plum blossom, Seoul, Busan, Manhattan, fields, Dutch windmill, Jeju lighthouse, Gyeonghoeru, Paris and Mount Fuji](docs/gallery.png)
+
+Click **배경** next to the weather card for a gallery of all 12 scenes. It changes the focused local profile’s landscape, or the pinned panorama if one is in use, without changing weather location or the app theme.
 
 ## Split backgrounds
 

@@ -2,6 +2,12 @@
 // No message text, attributes containing identifiers, or editor values are read.
 // Limit the effect to our mounted, docked surface, even with two split chats.
 const readingCSS=`
+[data-sora-pick]:is(:hover,:focus-visible),[data-sora-gallery] button:focus-visible { outline:2px solid var(--sora-tone); outline-offset:2px; }
+[data-sora-gallery]::backdrop { background:#07152178; }
+[data-sora-gallery] button:hover:not(:disabled) { box-shadow:0 0 0 2px var(--sora-tone); }
+[data-sora-gallery] button[aria-pressed=true] { box-shadow:0 0 0 2px var(--sora-tone); }
+[data-sora-gallery] canvas { height:auto; }
+
 [data-chat-surface]:has([data-sora-tile]) [data-slot="aui_assistant-message-content"] {
   box-sizing:border-box;
   min-width:0;

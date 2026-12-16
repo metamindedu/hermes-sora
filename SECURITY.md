@@ -1,4 +1,4 @@
-# Sora 1.5.0 — privacy, data sources and compatibility
+# Sora 1.5.1 — privacy, data sources and compatibility
 
 - **Trust boundary.** The Desktop plugin runs in the application renderer, not a sandbox. Review the source before installing. This version uses the chat overlay SDK and reads host layout markers and dimensions to place the background, protect text and detect empty conversations. Some styling targets host elements. A host update may break these effects. This is a manual-install build, not a claim of SDK-only catalog compliance.
 - **Default live weather.** With Sora enabled and selected, `get.geojs.io` can estimate the city from your public IP. The theme sends latitude and longitude rounded to one decimal place to `api.open-meteo.com` and `air-quality-api.open-meteo.com`. A preset city skips GeoJS. Providers see the connecting IP. A VPN or carrier network can put the estimate in the wrong city. Typical refresh is about 15 minutes while visible. Selecting the theme after an update may start a request immediately.
