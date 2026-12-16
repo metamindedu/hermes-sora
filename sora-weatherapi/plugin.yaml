@@ -1,0 +1,26 @@
+name: sora-weatherapi
+version: "1.2.0"
+manifest_version: 1
+kind: standalone
+author: "NewMeta · Local Theme Studio"
+description: "소라 선택 모듈 · 로컬 default에서만 WeatherAPI.com 현재 날씨를 조회합니다. 등록만으로 조회하지 않습니다."
+provides_tools: []
+provides_hooks: []
+provides_middleware: []
+requires_env: []
+config_schema:
+  api_key:
+    type: secret
+    env: SORA_WEATHERAPI_KEY
+    label: WeatherAPI.com API key
+    description: "개인 키는 이 보안 입력란에만 등록하세요."
+  location:
+    type: str
+    default: "auto:ip"
+    label: "날씨 위치 · auto:ip 또는 위도,경도"
+    description: "위치 추정 오류를 줄이려면 동네 중심의 대략적인 좌표(예: 37.57,126.98)를 지정하세요. 좌표는 일반 설정에 저장되며 제공자에게 전송됩니다. auto:ip는 게이트웨이의 공인 IP를 사용합니다."
+  allow_weather:
+    type: bool
+    default: false
+    label: "WeatherAPI.com 조회 허용"
+    description: "허용 시 이 게이트웨이의 세션 제어 권한이 있는 사용자도 같은 위치의 날씨를 요청할 수 있습니다. 구독 한도 또는 비용이 적용될 수 있습니다. 중단하려면 여기서 끄세요."
