@@ -1,5 +1,5 @@
 name: newmeta-sora
-version: "1.5.1"
+version: "1.5.2"
 description: "소라 · 창가의 날씨 — 프로필별 풍경, 오프라인 태양 계산 및 관측값 입력. 테마 선택 시 GeoJS IP 및 Open-Meteo 날씨 자동 연동. WeatherAPI는 별도 선택."
 author: "NewMeta · Local Theme Studio"
 manifest_version: 1

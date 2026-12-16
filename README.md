@@ -2,7 +2,7 @@
 
 An interactive weather theme for **Hermes Desktop**. Rain splashes off the pointer and the composer, snow settles until you sweep it away, and daylight moves across twelve illustrated landscapes. The scenery fades behind messages as a conversation starts.
 
-**1.5.1 · Korean UI · Windows Desktop 1.0.4 · Manual install**
+**1.5.2 · Korean UI · Windows Desktop 1.0.4 · Manual install**
 
 [한국어 설치·사용 안내](newmeta-sora/README.md) · [Privacy and compatibility](SECURITY.md) · [Optional WeatherAPI.com module](sora-weatherapi/README.md)
 

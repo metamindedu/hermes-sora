@@ -29,6 +29,13 @@ const readingCSS=`
   backdrop-filter:none;
   border-color:color-mix(in srgb,var(--dt-border,var(--border)) 46%,transparent);
 }
+/* Keep Portal's pinned prompt position and visibility. Its default fade
+   repaints the stage over the first lines of the reply on a custom sky. */
+:root[data-shell="portal"] [data-chat-surface]:has([data-sora-tile]) [data-slot="aui_sticky-prompt-edge"] {
+  height:1px;
+  mask-image:none;
+  background:color-mix(in srgb,var(--dt-border,var(--border)) 54%,transparent) !important;
+}
 /* The native dock paints a second rectangular wallpaper behind its rounded card. */
 :root[data-shell="portal"] [data-chat-surface]:has([data-sora-tile]) [data-slot="composer-dock"][data-redesigned-composer]:not([data-popped-out])::before {
   background:none !important;
