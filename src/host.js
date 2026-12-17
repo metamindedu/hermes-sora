@@ -88,11 +88,22 @@ function activate(ctx){
     if(typeof atom?.listen==='function')ctx.onDispose(atom.listen(routeChanged))
   }
   const owners=SDK.host?.state?.focusedSessionOwner
-  function keyFor(o){return o?.connectionId==='local'&&typeof o.profile==='string'&&o.profile.trim()?('scene-v1:'+JSON.stringify([o.connectionId,o.profile])):null}
+  const exactPart=s=>typeof s==='string'&&s.length>0&&s===s.trim()
+  function keyFor(o){
+    // Use the SDK's connection-qualified owner, never the window's default profile.
+    // Keep the existing local key format; remote settings are device-local too.
+    return exactPart(o?.connectionId)&&exactPart(o.profile)?'scene-v1:'+JSON.stringify([o.connectionId,o.profile]):null
+  }
+  const sceneOwnerLabel=o=>(o.connectionId==='local'?'로컬 프로필 · ':'원격 프로필 · ')+o.profile
+  let sceneOwnerKey=keyFor(owners?.get?.()),sceneOwnerRevision=0
+  if(typeof owners?.listen==='function')ctx.onDispose(owners.listen(owner=>{
+    const key=keyFor(owner)
+    if(key!==sceneOwnerKey){sceneOwnerKey=key;sceneOwnerRevision++;change({})}
+  }))
   function useLook(){
     const owner=owners&&SDK.useValue?SDK.useValue(owners):null,key=keyFor(owner)
     const raw=key?ctx.storage?.get(key,-1):-1
-    return {owner,key,look:Number.isInteger(raw)&&SCENES[raw]?raw:-1}
+    return {owner,key,revision:sceneOwnerRevision,look:Number.isInteger(raw)&&SCENES[raw]?raw:-1}
   }
   function useStation(view){
     const s=React.useSyncExternalStore(subscribe,get),i=identify(view)
@@ -236,8 +247,8 @@ function activate(ctx){
   const buttonStyle={font:'inherit',fontSize:13,background:'var(--theme-card-seed,var(--card))',color:'var(--dt-foreground,var(--foreground))',border:'1px solid var(--dt-border,var(--border))',borderRadius:9,padding:'7px 11px',maxWidth:'100%',cursor:'pointer'}
   const act=(text,fn,selected=false,disabled=false)=>h('button',{type:'button',onClick:fn,disabled,style:{...buttonStyle,...(selected?{color:'var(--dt-primary-foreground,var(--primary-foreground))',background:'var(--dt-primary,var(--primary))'}:{}),opacity:disabled?.5:1}},text)
   const line=(...children)=>h('div',{style:{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap',margin:'10px 0'}},...children)
-  function storeScene(key,look,index,say){
-      if(disposed||!key||keyFor(owners?.get?.())!==key)return say('대상 프로필을 다시 확인하세요.')
+  function storeScene({key,look,revision},index,say){
+      if(disposed||!key||keyFor(owners?.get?.())!==key||revision!==sceneOwnerRevision)return say('대상 프로필을 다시 확인하세요.')
       try{
         if(ctx.storage.get(key,-1)!==look)return say('설정이 바뀌었습니다. 페이지를 다시 열어 주세요.')
         ctx.storage.set(key,index)
@@ -249,9 +260,9 @@ function activate(ctx){
   function QuickScene({target,variant,layout,compact,accent,ink,panel,muted}){
     const [scope,toggle]=React.useState(null),[error,fail]=React.useState('')
     const dialog=React.useRef(null),trigger=React.useRef(null)
-    const {key,owner,look}=target,pinned=layout.mode==='wide'&&layout.pin>=0
+    const {key,owner,look,revision}=target,pinned=layout.mode==='wide'&&layout.pin>=0
     const enabled=pinned||!!key
-    const identity=JSON.stringify([key,layout.mode,layout.pin,look])
+    const identity=JSON.stringify([key,revision,layout.mode,layout.pin,look])
     const open=scope===identity
     React.useLayoutEffect(()=>{if(scope!==null&&!open)toggle(null)},[scope,open])
     const end=()=>{dialog.current?.close();toggle(null);trigger.current?.focus({preventScroll:true})}
@@ -272,7 +283,7 @@ function activate(ctx){
         if(JSON.stringify(saved)!==JSON.stringify(layout))return fail('설정이 바뀌었습니다. 다시 열어 주세요.')
         setLayout({pin:index})
         if(get().layoutError)SDK.host.notify?.({kind:'error',message:'저장하지 못해 이 창에만 적용했습니다.'})
-      }else if(!storeScene(key,look,index,fail))return
+      }else if(!storeScene(target,index,fail))return
       end()
     }
     const name=SCENES[variant][1]
@@ -288,7 +299,7 @@ function activate(ctx){
         style:{pointerEvents:'auto',position:'fixed',inset:0,margin:'auto',width:'min(646px,94vw)',maxWidth:'94vw',maxHeight:'min(86vh,710px)',padding:0,border,borderRadius:18,background:panel,color:ink,fontFamily:'inherit',boxSizing:'border-box',overflow:'auto',overscrollBehavior:'contain',boxShadow:'0 16px 56px #06142738','--sora-tone':accent}},
         h('div',{style:{position:'sticky',top:0,background:panel,padding:'14px 16px 10px',zIndex:1,borderBottom:border}},
           h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}},h('strong',{style:{fontSize:17}},'배경 변경'),h('button',{type:'button',onClick:end,style:{...control,padding:'6px 11px'}},'닫기')),
-          h('div',{style:{color:muted,fontSize:12,lineHeight:1.5,marginTop:4,overflowWrap:'anywhere'}},pinned?'이 기기의 통합 배경 · 고정':key?'프로필 · '+owner.profile:'로컬 프로필을 확인할 수 없어 미리보기만 가능합니다.','  /  ',name),
+          h('div',{style:{color:muted,fontSize:12,lineHeight:1.5,marginTop:4,overflowWrap:'anywhere'}},pinned?'이 기기의 통합 배경 · 고정':key?sceneOwnerLabel(owner)+' · 이 기기에 저장':'대화의 연결과 프로필을 확인할 수 없어 미리보기만 가능합니다.','  /  ',name),
           error&&h('div',{role:'alert',style:{fontSize:12,marginTop:5}},error)),
         h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,124px),1fr))',padding:14,gap:10}},
           SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:index===variant,disabled:!enabled,chooseScene:choose}))),
@@ -324,8 +335,8 @@ function activate(ctx){
   }
   function Settings(){
     const view=SDK.useTheme(),{s,i,wx,clock,status}=useStation(view),[city,setCity]=React.useState(()=>String(Math.max(0,places.indexOf(s.point)))),[lat,A]=React.useState(''),[lon,B]=React.useState(''),[error,msg]=React.useState('')
-    const {owner,key,look}=useLook(),[feedback,say]=React.useState('')
-    const saveScene=index=>storeScene(key,look,index,say)
+    const target=useLook(),{owner,key,look}=target,[feedback,say]=React.useState('')
+    const saveScene=index=>storeScene(target,index,say)
     const disabled=i<0||member(view.themeName)!==i
     const layout=s.layout,wide=layout.mode==='wide'
     const switcher=(label,selected,delta)=>h('button',{type:'button','aria-pressed':selected,
@@ -360,7 +371,7 @@ function activate(ctx){
       sub(defaultGateway()?'개인 키 선택 시 기존 IP 추정과 Open-Meteo 연결은 중단됩니다. 문제가 생겨도 다른 제공자로 자동 전환하지 않습니다.':'개인 키 연결은 로컬 default 게이트웨이가 열려 있을 때만 가능합니다.'),
       heading('수동 모드'),h(LocalPanel,{key:s.epoch,disabled,s}),
       heading('프로필별 풍경'),sub('외관에서 소라를 고른 뒤 이곳에서 대화 배경과 정보창 강조색을 별도로 저장하세요. 고정 풍경을 선택한 경우 프로필 설정보다 우선합니다. 앱 전체의 밝기와 색상은 설정 → 외관에서 선택합니다.'),
-      key?h('div',null,h('div',{style:{marginTop:8}},'저장 대상 · '+owner.profile),line(act('외관 따르기',()=>saveScene(-1),look===-1,disabled)),h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,135px),1fr))',gap:8}},SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:look===index,disabled,chooseScene:saveScene}))),feedback&&sub(feedback)):sub('로컬 대화의 프로필이 확인되면 배경을 저장할 수 있습니다.'),
+      key?h('div',null,h('div',{style:{marginTop:8}},'저장 대상 · '+sceneOwnerLabel(owner)+' · 이 기기에 저장'),line(act('외관 따르기',()=>saveScene(-1),look===-1,disabled)),h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,135px),1fr))',gap:8}},SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:look===index,disabled,chooseScene:saveScene}))),feedback&&sub(feedback)):sub('대화의 연결과 프로필이 확인되면 이 기기에 배경을 저장할 수 있습니다.'),
       heading('효과와 정보창'),line(act(s.paused?'움직임 재개':'움직임 정지',()=>change({paused:!get().paused})),act(s.hud?'정보창 숨기기':'정보창 표시',()=>change({hud:!get().hud})),act('잔잔하게',()=>change({strength:.56}),s.strength<1),act('보통',()=>change({strength:1}),s.strength===1)),
       sub('실시간 정보창을 누르면 기본 브라우저에서 네이버 날씨(기본) 또는 WeatherAPI.com(개인 키)이 열립니다. 지역과 키는 링크에 포함하지 않습니다. 눈이 쌓인 곳을 쓸어 보세요. 시스템 동작 줄이기가 우선합니다.'),
       line(act(s.brush?'풍경 반응 끄기':'풍경 반응 켜기',()=>change({brush:!get().brush}))),
@@ -379,7 +390,7 @@ function activate(ctx){
   ctx.register({id:'sora-pause',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.pause',label:'소라: 움직임 정지 또는 재개',run:()=>change({paused:!get().paused})}})
 }
 export default {
-  id: THEME.name, name: THEME.label, version:'1.5.2',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
+  id: THEME.name, name: THEME.label, version:'1.5.3',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
   register(ctx){
     for(const data of PACK)ctx.register({id:data.name,area: SDK.THEMES_AREA,data})
     if(SDK.CHAT_OVERLAY_AREA&&SDK.useChatOverlay&&SDK.useTheme&&SDK.useQuery&&SDK.PALETTE_AREA&&SDK.pluginSettingsHref&&ctx.registerSettingsPage&&ctx.addEventListener&&ctx.onDispose&&ctx.setInterval)activate(ctx)

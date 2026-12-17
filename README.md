@@ -2,13 +2,13 @@
 
 An interactive weather theme for **Hermes Desktop**. Rain splashes off the pointer and the composer, snow settles until you sweep it away, and daylight moves across twelve illustrated landscapes. The scenery fades behind messages as a conversation starts.
 
-**1.5.2 · Korean UI · Windows Desktop 1.0.4 · Manual install**
+**1.5.3 · Korean UI · Windows Desktop 1.0.4 · Manual install**
 
 [한국어 설치·사용 안내](newmeta-sora/README.md) · [Privacy and compatibility](SECURITY.md) · [Optional WeatherAPI.com module](sora-weatherapi/README.md)
 
 ![Twelve Sora landscapes: lake, pine forest, plum blossom, Seoul, Busan, Manhattan, fields, Dutch windmill, Jeju lighthouse, Gyeonghoeru, Paris and Mount Fuji](docs/gallery.png)
 
-Click **배경** next to the weather card for a gallery of all 12 scenes. It changes the focused local profile’s landscape, or the pinned panorama if one is in use, without changing weather location or the app theme.
+Click **배경** next to the weather card for a gallery of all 12 scenes. It changes the focused profile’s landscape (local or remote), or the pinned panorama if one is in use, without changing weather location or the app theme.
 
 ## Split backgrounds
 
@@ -29,9 +29,9 @@ Download [Sora.html](https://github.com/metamindedu/hermes-sora/raw/refs/heads/m
 1. Download the repository from **Code → Download ZIP** and extract it. Do **not** install the entire repository as a plugin. Locate [`newmeta-sora/desktop/plugin.js`](newmeta-sora/desktop/plugin.js).
 2. Create `newmeta-sora` under the app-wide `$HERMES_HOME/desktop-plugins/` and put **only `plugin.js`** inside it. Default Windows destination: `%LOCALAPPDATA%\hermes\desktop-plugins\newmeta-sora\plugin.js`. Do not overwrite a managed or locally customized installation.
 3. Go to **Hermes Market / Capabilities → Plugins → Installed**, enable **소라 · 호수 (IP 날씨 자동)**, then select a Sora theme in **Settings → Appearance**. The three palettes are 호수 (lake), 솔숲 (pine) and 자두빛 (plum).
-4. Open **소라: 날씨 연결 및 효과 설정** in the command palette. **프로필별 풍경** selects artwork for the focused local profile. **선택 지역 연결** uses a preset city instead of GeoJS. **연결 해제** stops subsequent online updates. **움직임 정지** stops motion, not network requests.
+4. Open **소라: 날씨 연결 및 효과 설정** in the command palette. **프로필별 풍경** selects artwork for the focused profile when Desktop can identify its connection and profile. **선택 지역 연결** uses a preset city instead of GeoJS. **연결 해제** stops subsequent online updates. **움직임 정지** stops motion, not network requests.
 
-The weather source is shared across local Sora windows; the scene override is per local profile. A split view uses the focused profile. To remove Sora, disconnect weather, restore the previous appearance, disable the plugin, then remove only the manual plugin folder you created.
+The weather source is shared across Sora windows on this device. Scene overrides are stored on this device by connection and profile, including for Hermes Cloud; they are not synced to the gateway or other computers. A split view uses the focused profile. To remove Sora, disconnect weather, restore the previous appearance, disable the plugin, then remove only the manual plugin folder you created.
 
 ## What's in the repository
 
