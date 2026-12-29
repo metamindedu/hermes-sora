@@ -78,7 +78,13 @@ function readingLayer(surface,bounds){
   Object.assign(behind.style,{position:'absolute',pointerEvents:'none',zIndex:'-1',opacity:'.10',display:'none'})
   bounds.appendChild(behind)
   let rail=null,editor=null
-  const hide=()=>{behind.style.display='none'}
+  // Only the translucent body is sampled. The foreground still advances at
+  // full simulation speed so bank/cursor collisions do not lose frames.
+  let last=-Infinity,shape='',target=null
+  const hide=()=>{
+    if(behind.style.display!=='none')behind.style.display='none'
+    last=-Infinity;shape=''
+  }
   function measure(tile,rect,ledge){
     if(!editor?.isConnected||!surface.contains(editor))editor=surface.querySelector('[data-slot="composer-surface"]')
     if(!rail?.isConnected||!bounds.contains(rail))rail=bounds.querySelector('[data-slot="aui_thread-content"]')
@@ -92,27 +98,39 @@ function readingLayer(surface,bounds){
       c.clearRect(box.left,y,box.width,Math.max(0,box.top+box.height-y))
       if(box.top>ledge.y+2)c.clearRect(ledge.x-8,ledge.y+1,ledge.width+16,box.top-ledge.y)
     }
+    const skip=tile.scrolledUp||tile.quietReading
+    const now=performance.now(),key=[left,right,top,bottom,rect.left,rect.width,rect.height,tile.width,tile.height].join('|')
+    const changed=key!==shape
+    const refresh=hasBody&&!skip&&(changed||now-last>=80||now<last)
+    // Full masks still run every frame. Omit only strokes strictly inside an
+    // area that will be cleared without a new copy, never the border impacts.
+    const occluded=hasBody&&!refresh?{left,right,top,bottom}:null
     function under(c){
       eraseEditor(c)
       if(!hasBody){hide();return}
       // Draw only the incoming particles behind the conversation column, before
       // its text and glass surfaces. Cursor and edge impacts are painted later.
-      if(!tile.scrolledUp){
+      if(skip)hide()
+      else if(refresh){
         const dx=rect.width/tile.width,dy=rect.height/tile.height
-        const scale=Math.min(1,Math.sqrt(760000/(width*height)))
+        const scale=Math.min(.66,Math.sqrt(312000/(width*height)))
         const W=Math.max(1,Math.round(width*scale)),H=Math.max(1,Math.round(height*scale))
-        if(behind.width!==W||behind.height!==H){behind.width=W;behind.height=H}
-        const target=behind.getContext('2d')
+        if(behind.width!==W)behind.width=W
+        if(behind.height!==H)behind.height=H
+        target??=behind.getContext('2d')
         if(target){
           const sx=c.canvas.width/window.innerWidth,sy=c.canvas.height/window.innerHeight
           target.clearRect(0,0,W,H);target.drawImage(c.canvas,left*sx,top*sy,width*sx,height*sy,0,0,W,H)
-          const style=behind.style
-          style.left=(left-rect.left)/dx+'px';style.top='0';style.width=width/dx+'px';style.height=height/dy+'px';style.display='block'
+          if(changed){
+            const style=behind.style
+            style.left=(left-rect.left)/dx+'px';style.top='0';style.width=width/dx+'px';style.height=height/dy+'px';style.display='block'
+          }
+          shape=key;last=now
         }else hide()
-      }else hide()
+      }
       c.clearRect(left,top,width,height+1)
     }
-    return {under,eraseEditor}
+    return {under,eraseEditor,occluded}
   }
   return {measure,hide,remove:()=>behind.remove()}
 }

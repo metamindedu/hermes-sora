@@ -18,11 +18,11 @@ themes=[theme(id,'호수','#eff5fa #11273c #fbfdff #dceaf3 #384e65 #074f78 #ffff
 def read(f):return (src/f).read_text(encoding='utf8')
 def put(p,text):p.write_text(text,encoding='utf8',newline='\n')
 header='\n'.join('const '+name+' = '+json.dumps(t,ensure_ascii=False,separators=(',',':'))+';' for name,t in zip(['THEME','FOREST','PLUM'],themes))+'\nconst PACK=[THEME,FOREST,PLUM]\n'
-shared=header+'\n'.join(read(f) for f in ['sky.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','motion.js','brush.js','echo.js','living.js','nature.js'])
-plugin="import * as SDK from '@hermes/plugin-sdk'\nimport * as React from 'react'\n"+shared+read('source.js')+read('reading.js')+read('panorama.js')+read('host.js')
+shared=header+'\n'.join(read(f) for f in ['sky.js','calendar.js','keepsakes.js','return-art.js','keepsake-art.js','season-art.js','special-art.js','companions.js','landscape.js','postcards.js','solar.js','local.js','weather.js','precip.js','power.js','motion.js','brush.js','echo.js','living.js','nature.js','story-art.js','coda-time.js','coda-city.js','coda-nature.js','mementos.js','weather-scenes.js','weather-city.js','weather-land.js','weather-shore.js','sequence.js','afterglow.js','stories.js'])
+plugin="import * as SDK from '@hermes/plugin-sdk'\nimport * as React from 'react'\n"+shared+'\n'+read('fronts.js')+read('patina.js')+read('patina-store.js')+read('source.js')+read('reading.js')+read('panorama.js')+'\n'+read('gallery.js')+'\n'+read('helpers.js')+'\n'+read('host.js')
 put(pkg/'desktop/plugin.js',plugin)
-preview=shared[:shared.index('async function weatherAt(')]+shared[shared.index('function sample(kind,'):]
-assert 'fetch(' not in preview
+preview=shared[:shared.index('async function weatherAt(')]+shared[shared.index('const dustExamples='):]
+assert 'fetch(' not in preview and 'function sample(kind,' in preview
 put(root/'Sora.html',read('preview.html').replace('/* SORA */',preview+read('preview.js')))
 split=read('split-demo.html').replace('/* SORA */',preview+read('split-demo.js'))
 assert 'fetch(' not in split and '/* SORA */' not in split

@@ -38,7 +38,7 @@ function createPrecip() {
   let floor = null, lastPoint = null, frame = 0, w = 0, h = 0, clock = 0;
   let rainBudget = 0, snowBudget = 0, raining = false, snowing = false;
   let nextRain = 0, nextSnow = 0, nextSpray = 0, nextCursorSpray = 0;
-  let brushedSnow = 0, shedSnow = 0;
+  let brushedSnow = 0, shedSnow = 0, powderBudget = 0, powderSlots = 0;
 
   function reset() {
     for (const list of [snow, rain, spray, ripples, visible, samples]) list.length = 0;
@@ -48,7 +48,7 @@ function createPrecip() {
     Object.assign(hits.snow, hitTotals());
     floor = lastPoint = null;
     frame = w = h = clock = rainBudget = snowBudget = nextRain = nextSnow = nextSpray = nextCursorSpray = 0;
-    brushedSnow = shedSnow = 0;
+    brushedSnow = shedSnow = powderBudget = powderSlots = 0;
     raining = snowing = false;
   }
 
@@ -66,6 +66,7 @@ function createPrecip() {
     p.still = 0;
     lastPoint = null;
     samples.length = 0;
+    powderBudget = 0;
     nextRain = nextSnow = nextCursorSpray = clock;
     // A pending arrival must not home onto a different hover after re-entry.
     for (const a of rain) a.aim = false;
@@ -80,6 +81,7 @@ function createPrecip() {
   function reshape(bank, x, y, width, isFloor) {
     const n = clamp(Math.ceil(width / (isFloor ? 8 : 6)) + 1, isFloor ? 2 : 5, isFloor ? 256 : 96);
     if (!bank) bank = { profile: new Float32Array(n), top: 0, snowHits: 0, rainHits: 0 };
+    if (bank.x !== x || bank.y !== y || bank.width !== width) bank.ridge = null;
     if (bank.profile.length !== n) {
       const profile = new Float32Array(n);
       for (let i = 0; i < n; i++) profile[i] = peakAt(bank.profile, i / (n - 1));
@@ -170,48 +172,156 @@ function createPrecip() {
     }
   }
 
-  // Closest point on the pointer segment in an elliptical footprint. Evaluating
-  // the intersected bins gives continuous brush strokes even between sparse events.
-  function brush(bank, from, to, distance) {
+  // Transfer profile area, not a fresh flake's fixed depth. A smooth envelope
+  // scales with the room left under the hard ceiling; excess becomes powder.
+  function mound(bank, x, radius, area, ridge) {
+    const { profile, step, limit } = bank;
+    const at = (x - bank.x) / step, reach = Math.max(1.05, radius / step);
+    const first = Math.max(0, Math.ceil(at - reach));
+    const last = Math.min(profile.length - 1, Math.floor(at + reach));
+    if (ridge) { ridge.first = first; ridge.last = last; }
+    const room = i => (limit - profile[i]) * (1 - ((i - at) / reach) ** 2) ** 2;
+    let capacity = 0, added = 0;
+    for (let i = first; i <= last; i++) capacity += room(i);
+    const fill = capacity > 0 ? Math.min(1, area / (capacity * step)) : 0;
+    for (let i = first; i <= last; i++) {
+      const before = profile[i];
+      profile[i] += fill * room(i);
+      const gain = profile[i] - before;
+      if (ridge) ridge.gains[i] = gain;
+      added += gain;
+      bank.top = Math.max(bank.top, profile[i]);
+    }
+    return added * step;
+  }
+
+  // Spill just outside the editor mask. These grains share the existing effect
+  // pool and clock, but carry a finite area all the way down to the floor.
+  function spill(bank, edge, dir, area, fast) {
+    const x = clamp(edge + dir * 10, 0, w);
+    // Combine sub-pixel samples at this lip before consuming another slot.
+    if (bank.spillFrame !== frame) {
+      bank.spillFrame = frame;
+      bank.drops = 0;
+      bank.lastDrop = null;
+    }
+    let left = area;
+    while (left > 0) {
+      let drop = bank.lastDrop;
+      if (!drop || drop.x !== x || drop.area >= 32) {
+        if (bank.drops >= 8 || spray.length >= limits.spray) break;
+        drop = { x, y: bank.y, area: 0, age: 0, life: 5, flake: true,
+          vx: dir * (rand(9, 32) + fast * 18), vy: rand(18, 56) };
+        spray.push(drop);
+        bank.lastDrop = drop;
+        bank.drops++;
+      }
+      const load = Math.min(left, 32 - drop.area);
+      drop.area += load;
+      drop.size = 0.85 + Math.sqrt(drop.area) * 0.32;
+      left -= load;
+    }
+    return area - left;
+  }
+
+  // Integrate a soft footprint along the segment. A full pass has the same
+  // pressure whether delivered as one long segment or many short samples.
+  function pressure(t) {
+    const u = clamp((t + 1) * 0.5, 0, 1);
+    return u * u * (3 - 2 * u);
+  }
+
+  function brush(bank, from, to, distance, fast) {
     if (bank.top <= 0 || Math.max(from.y, to.y) < bank.y - bank.top - 13 || Math.min(from.y, to.y) > bank.y + 13) return;
     const a = bank.profile, sx = 20, sy = 12;
     const dx = (to.x - from.x) / sx, dy = (to.y - from.y) / sy;
-    const length2 = dx * dx + dy * dy;
+    const length = Math.hypot(dx, dy);
+    const dir = Math.sign(dx), edge = bank.x + (dir > 0 ? bank.width : 0);
+    const gap = (edge - to.x) * dir;
+    const pushing = Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) &&
+      to.y >= bank.y - bank.top - sy && to.y <= bank.y + sy;
+    // The moving ridge is already visible in the profile. Lift only our own
+    // last contribution on a continuing stroke; turns, pauses and leave settle it.
+    let carried = 0;
+    const ridge = bank.ridge;
+    if (pushing && ridge?.point === from && ridge.dir === dir && clock <= ridge.until) {
+      for (let i = ridge.first; i <= ridge.last; i++) {
+        const before = a[i];
+        a[i] = Math.max(0, before - ridge.gains[i]);
+        carried += before - a[i];
+      }
+      carried *= bank.step;
+    }
     const first = Math.max(0, Math.floor((Math.min(from.x, to.x) - sx - bank.x) / bank.step));
     const last = Math.min(a.length - 1, Math.ceil((Math.max(from.x, to.x) + sx - bank.x) / bank.step));
     let removed = 0, sumX = 0, sumY = 0;
-    const force = clamp(distance * 0.19, 0, 16);
+    const force = 5 + 11 * fast;
     for (let i = first; i <= last; i++) {
       if (a[i] <= 0) continue;
       const x = bank.x + i * bank.step, y = bank.y - a[i] * edgeFade(bank, x);
-      const rx = (x - from.x) / sx, ry = (y - from.y) / sy;
-      const t = clamp((rx * dx + ry * dy) / length2, 0, 1);
-      const proximity = 1 - Math.hypot(rx - dx * t, ry - dy * t);
-      if (proximity <= 0) continue;
-      const cut = Math.min(a[i], force * proximity * proximity);
-      a[i] -= cut;
+      const rx = (x - from.x) / sx;
+      const contact = pushing ? clamp(lerp(from.y, to.y, clamp(rx / dx, 0, 1)), y, bank.y) : y;
+      const ry = (contact - from.y) / sy;
+      const along = (rx * dx + ry * dy) / length;
+      const proximity = 1 - Math.abs(rx * dy - ry * dx) / length;
+      if (proximity <= 0 || along <= -1 || along >= length + 1) continue;
+      const before = a[i];
+      a[i] = Math.max(0, before - force * proximity ** 2 * (pressure(along) - pressure(along - length)));
+      const cut = before - a[i];
       removed += cut;
       sumX += x * cut;
       sumY += y * cut;
     }
-    if (removed <= 0) return;
-    brushedSnow += removed * bank.step;
+    if (removed <= 0 && carried <= 0) return;
+    const area = removed * bank.step;
+    brushedSnow += area;
     melt(bank, 0); // Refresh the largest height used for collision broad-phase.
-    const count = clamp(Math.ceil(removed * bank.step / 27), 1, 12);
+    let saved = 0;
+    if (pushing) {
+      // Accelerating an existing mound also scatters it, even over a bare
+      // stretch. Distance-based decay is independent of event subdivision.
+      const load = carried * Math.exp(-distance * fast / 45) + area * (0.94 - 0.8 * fast);
+      if (!bank.isFloor && gap <= 12 && edge >= 0 && edge <= w) {
+        saved = spill(bank, edge, dir, load, fast);
+      } else if (gap > 0) {
+        const next = bank.ridge ??= { gains: new Float32Array(a.length) };
+        next.point = to;
+        next.dir = dir;
+        next.until = clock + 0.12;
+        const lead = Math.max(16, bank.step * 1.5);
+        saved = mound(bank, to.x + dir * lead, lead, load, next);
+      }
+    }
+    // Charge by lost area, never per event. Leave space for lip falls, cursor
+    // shedding and rain even during a rapid back-and-forth sweep.
+    powderBudget += Math.max(0, area + carried - saved) * (0.015 + 0.055 * fast);
+    const count = Math.min(Math.floor(powderBudget), powderSlots, Math.max(0, 56 - spray.length));
+    powderSlots -= count;
+    powderBudget %= 1;
     for (let i = 0; i < count; i++) {
-      const x = sumX / removed + rand(-1, 1) * Math.min(38, distance * 0.28);
-      emitBead(clamp(x, bank.x, bank.x + bank.width), sumY / removed, clamp(dx * 10, -42, 42) + rand(-25, 25), rand(-60, -14), rand(0.28, 0.56), rand(0.65, 1.6), true);
+      const x = (removed ? sumX / removed : to.x) + rand(-1, 1) * Math.min(38, distance * 0.28);
+      emitBead(clamp(x, bank.x, bank.x + bank.width), removed ? sumY / removed : bank.y,
+        dir * (10 + 65 * fast) + rand(-25, 25), rand(-56, -12) - 38 * fast, rand(0.28, 0.56), rand(0.65, 1.6), true);
     }
   }
 
   function trackPointer(dt) {
     p.ox = p.x;
     p.oy = p.y;
-    let moved = false;
+    // All samples share one draw interval. Include reversals and the segment
+    // from the previous frame, but never bridge a leave or an initial arrival.
+    let path = 0, previous = lastPoint;
     for (const at of samples) {
       // Bound the math, not the cursor footprint at the edge of the viewport.
       at.x = clamp(at.x, -w - 40, w * 2 + 40);
       at.y = clamp(at.y, -h - 40, h * 2 + 40);
+      if (previous) path += Math.hypot(at.x - previous.x, at.y - previous.y);
+      previous = at;
+    }
+    const fast = clamp((path / dt - 60) / 620, 0, 1);
+    powderSlots = 16;
+    let moved = false;
+    for (const at of samples) {
       if (!lastPoint) {
         p.ox = p.ax = at.x;
         p.oy = p.ay = at.y;
@@ -219,7 +329,7 @@ function createPrecip() {
       } else {
         const dx = at.x - lastPoint.x, dy = at.y - lastPoint.y;
         const distance = Math.hypot(dx, dy);
-        if (distance > 0.001) for (const bank of visible) brush(bank, lastPoint, at, distance);
+        if (distance > 0.001) for (const bank of visible) brush(bank, lastPoint, at, distance, fast);
         if (distance >= 2.5 || Math.hypot(at.x - p.ax, at.y - p.ay) >= 3.5) {
           shed(Math.min(p.cap, 0.9 + Math.max(distance, Math.hypot(at.x - p.ax, at.y - p.ay)) * 0.28), clamp(dx * 5, -48, 48));
           p.ax = at.x;
@@ -416,11 +526,20 @@ function createPrecip() {
 
   function stepEffects(dt, wind) {
     for (let i = spray.length - 1; i >= 0; i--) {
-      const a = spray[i], g = a.flake ? 105 : 295;
+      const a = spray[i], g = a.area ? 520 : a.flake ? 105 : 295;
       a.age += dt;
       a.x += (a.vx + wind * 0.15) * dt;
       a.y += (a.vy + 0.5 * g * dt) * dt;
       a.vy += g * dt;
+      if (a.area) {
+        a.x = clamp(a.x, 0, w);
+        if (a.y >= surface(floor, a.x)) {
+          mound(floor, a.x, 18, a.area);
+          floor.snowHits++;
+          hits.snow.floor++;
+          a.life = 0;
+        }
+      }
       if (a.age >= a.life || a.y > h + 4) { spray[i] = spray[spray.length - 1]; spray.pop(); }
     }
     for (let i = ripples.length - 1; i >= 0; i--) {
@@ -633,11 +752,13 @@ function createPrecip() {
       for (const a of rain) {
         if (a.y < 0 || a.x < -12 || a.x > w + 12) continue;
         const visibility = a.faded * Math.min(1, a.age * 9) * (a.aim ? Math.max(0.64, quiet(a.x, a.y)) : quiet(a.x, a.y));
+        if (env.obscured?.(a.x, a.y, 3 + a.size * (1 + Math.abs(a.vx / a.fall)))) continue;
         streak(ctx, a, palette, Math.min(1, alpha * visibility * (0.37 + 0.53 * a.depth)), dark);
       }
       for (const a of snow) {
         if (a.y < -5 || a.x < -5 || a.x > w + 5) continue;
         const visibility = a.faded * Math.min(1, a.age * 5) * (a.aim ? Math.max(0.64, quiet(a.x, a.y)) : quiet(a.x, a.y));
+        if (env.obscured?.(a.x, a.y, 8)) continue;
         flake(ctx, a, palette, Math.min(1, alpha * visibility), dark);
       }
       env.under?.();

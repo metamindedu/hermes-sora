@@ -14,10 +14,11 @@ function watchBlank(t,surface){
     if(!t.sky)return
     const list=t.bounds.querySelector('[data-slot="aui_thread-content"]')
     if(rail!==list){rows.disconnect();if(rail)resize.unobserve(rail);rail=list;if(rail){rows.observe(rail,{childList:true});resize.observe(rail)}}
-    const empty=!!rail&&!surface.hasAttribute('data-chat-empty-owned')&&
+    const claimed=surface.hasAttribute('data-chat-empty-owned')
+    const empty=!!rail&&!claimed&&
       !rail.querySelector('[data-slot="aui_message-group"],[data-slot="aui_turn-pair"],[data-role="user"],[data-slot="aui_assistant-message-root"]')&&
       (!!rail.querySelector('[data-chat-empty-host]')||t.draft===true)
-    if(empty!==t.blank){t.blank=empty;t.paint?.()}
+    if(empty!==t.blank||(t.art&&claimed!==t.art.claimed)){t.blank=empty;t.paint?.()}
   }
   resize.observe(t.bounds);owner.observe(surface,{attributes:true,attributeFilter:['data-chat-empty-owned','data-chat-landing']})
   t.inspect=check;check()
@@ -27,7 +28,7 @@ function createWindowScene(){
   let layer=null,anim=null,serial=0,dead=false,blocked=false,checked=-Infinity
   const tiles=new Map()
   function geometry(){
-    const ledges=[],reading=[],now=performance.now()
+    const ledges=[],reading=[],dustTiles=[],now=performance.now()
     if(now-checked>160){checked=now;blocked=!!document.querySelector('[aria-modal="true"],[role="menu"][data-state="open"],[role="dialog"][data-state="open"],[data-radix-popper-content-wrapper]')}
     for(const [id,t] of tiles){
       const b=t.box, r=t.el.getBoundingClientRect()
@@ -36,10 +37,10 @@ function createWindowScene(){
       const x=r.left+k*b.left,y=r.top+j*b.top,width=b.width*k
       if(Number.isFinite(x+y+width)&&width>60&&y>0&&y<=window.innerHeight&&x+width>0&&x<window.innerWidth){
         const edge={id,x:x+8,y:y-1,width:width-16}
-        ledges.push(edge);reading.push(t.reader.measure(t,r,edge))
+        ledges.push(edge);reading.push(t.reader.measure(t,r,edge));dustTiles.push(r)
       }else t.reader.hide()
     }
-    return {width:window.innerWidth,height:window.innerHeight,ledges,reading,blocked:blocked||!ledges.length}
+    return {width:window.innerWidth,height:window.innerHeight,ledges,reading,dustTiles,blocked:blocked||!ledges.length}
   }
   function release(){anim?.dispose();anim=null;layer?.remove();layer=null}
   function stage(){
@@ -56,8 +57,15 @@ function createWindowScene(){
   }
   return {mount(t){const id='ledge-'+(++serial);tiles.set(id,t);return ()=>{tiles.delete(id);stage()}},stage,dispose(){dead=true;tiles.clear();release()}}
 }
+const VEIL_KEY='chat-veil-v1', DEFAULT_VEIL=0
+const validVeil=n=>Number.isInteger(n)&&n>=0&&n<=100
 function activate(ctx){
-  const pool=createWindowScene(),prints=windowPrints(),listeners=new Set(),scope=crypto.randomUUID()
+  const power=soraPower()
+  const stories=soraStories(ctx.storage,power),traces=soraAfterglow()
+  const fronts=soraFronts(),album=soraAlbum(ctx.storage)
+  function resetFronts(){fronts.reset();stories.clearWeather?.()}
+  function allowFronts(s){return s.layout.weatherStories&&s.layout.stories&&s.layout.animate&&!s.paused&&s.brush&&s.visible}
+  const pool=createWindowScene(),prints=windowPrints(stories),listeners=new Set(),scope=crypto.randomUUID()
   let ver=0,disposed=false,life=new AbortController()
   let attempt=null
   function readLayout(){try{return splitOptions(ctx.storage?.get(SPLIT_KEY,null))}catch{return splitOptions(null)}}
@@ -66,21 +74,50 @@ function activate(ctx){
     const layout=splitOptions({...get().layout,...delta})
     let layoutError=false
     try{ctx.storage.set(SPLIT_KEY,layout);layoutError=JSON.stringify(ctx.storage.get(SPLIT_KEY,null))!==JSON.stringify(layout)}catch{layoutError=true}
-    change({layout,layoutError})
+    if(!layout.traces)traces.reset()
+    if(!layout.traces||!layout.keepsakes){if(album.permission())album.forget();else album.reset()}
+    change({layout,layoutError,markError:album.warning})
   }
-  let snapshot={layout:readLayout(),layoutError:false,point:readSource(ctx.storage),sample:null,local:null,paused:false,brush:true,hud:true,strength:1,epoch:0,now:Date.now(),visible:!document.hidden,saveError:false}
+  function readVeil(){
+    try{const n=ctx.storage.get(VEIL_KEY,null);if(validVeil(n))return n}catch{}
+    return DEFAULT_VEIL
+  }
+  function setVeil(veil){
+    if(disposed||!validVeil(veil))return
+    let veilError=false
+    try{ctx.storage.set(VEIL_KEY,veil);veilError=ctx.storage.get(VEIL_KEY,null)!==veil}catch{veilError=true}
+    change({veil,veilError})
+  }
+  let snapshot={veil:readVeil(),veilError:false,layout:readLayout(),layoutError:false,point:readSource(ctx.storage),sample:null,local:null,paused:false,brush:true,hud:true,strength:1,epoch:0,now:Date.now(),visible:!document.hidden,saveError:false}
   const subscribe=notify=>{listeners.add(notify);return ()=>listeners.delete(notify)}
   const get=()=>snapshot
-  function change(patch){if(disposed)return;snapshot={...snapshot,...patch};listeners.forEach(f=>f())}
+  function change(patch){
+    if(disposed)return
+    snapshot={...snapshot,...patch}
+    if(!allowFronts(snapshot))resetFronts()
+    listeners.forEach(f=>f())
+  }
+  function allowMarks(s){return s.layout.keepsakes&&s.layout.traces}
+  function remember(enabled){
+    const s=get();if(disposed)return
+    if(enabled&&(!allowMarks(s)||!album.enable(s.point))){change({markError:true});return}
+    if(!enabled)album.forget()
+    change({markError:album.warning,now:Date.now()})
+  }
+  album.bind(snapshot.point)
+  const helpers=soraHelpers(ctx,SDK,()=>change({}))
   function select(point,demo=null,local=null,save=true){
     if(disposed)return
-    life.abort();life=new AbortController();attempt=null
+    life.abort();life=new AbortController();attempt=null;traces.reset();resetFronts()
     let saveError=false
-    if(save){
+    album.reset()
+    if(save&&album.permission()&&!album.forget())saveError=true
+    if(save&&!saveError){
       const name=sourceName(point)
       try{ctx.storage.set(SOURCE_KEY,name);saveError=ctx.storage.get(SOURCE_KEY,null)!==name}catch{saveError=true}
     }
-    change({point,local,sample:demo,saveError,epoch:++ver,now:Date.now()})
+    album.bind(saveError?null:point)
+    change({point,local,sample:demo,saveError,markError:album.warning,epoch:++ver,now:Date.now()})
   }
   function syncSource(){select(readSource(ctx.storage),null,null,false)}
   function routeChanged(){if(snapshot.point==='weatherapi')select('weatherapi',null,null,false)}
@@ -124,12 +161,23 @@ function activate(ctx){
         await Promise.resolve()
         stop.throwIfAborted()
         if(disposed||get().epoch!==s.epoch||document.hidden)throw Error('inactive')
-        const data=await (keyed?keyRequest(stop):weatherAt(s.point,stop))
+        let station
+        const data=await (keyed?keyRequest(stop):weatherAt(s.point,stop,id=>{station=id}))
         stop.throwIfAborted()
         if(disposed||get().epoch!==s.epoch)throw Error('changed')
+        if(keyed||!station||document.hidden||!get().layout.traces)traces.reset()
+        else try{traces.observe({...data,station},Date.now())}catch{traces.reset()}
+        if(keyed||!station||document.hidden||!allowMarks(get()))album.reset()
+        else album.observe(data,station,Date.now(),s.point)
+        if(keyed||!station||document.hidden||!allowFronts(get()))resetFronts()
+        else try{
+          const signals=fronts.observe(data,station,Date.now())
+          stories.offerWeather(signals,data.time,data.wind)
+        }catch{resetFronts()}
         attempt={next:Date.now()+900000,data}
         return data
       }catch{
+        if(!disposed&&get().epoch===s.epoch){traces.reset();resetFronts();album.reset()}
         if(stop.aborted||disposed||get().epoch!==s.epoch||document.hidden)throw Error('inactive')
         const data={issue:'갱신 실패 · 15분 후 재시도'}
         attempt={next:Date.now()+900000,data};return data
@@ -150,21 +198,33 @@ function activate(ctx){
   function Tile({tile,view}){
     const {s,wx,clock,status,i}=useStation(view),target=useLook(),{look}=target,variant=s.layout.mode==='wide'&&s.layout.pin>=0?s.layout.pin:look<0?i:look,tone=SCENES[variant][2],dark=(view.renderedMode??view.resolvedMode)==='dark'
     const node=React.useRef(null),rec=React.useRef({})
+    const listen=tile.focused===true&&s.visible&&s.brush&&s.layout.helpers&&!s.paused&&member(view.themeName)===i
+    React.useLayoutEffect(()=>{
+      if(listen)return helpers.attach(rec.current,tile.sessionId,tile.busy===true)
+    },[listen,tile.sessionId,target.revision])
+    React.useLayoutEffect(()=>{
+      if(listen)helpers.busy?.(rec.current,tile.sessionId,tile.busy===true)
+    },[listen,tile.sessionId,target.revision,tile.busy])
     React.useLayoutEffect(()=>{
       const el=node.current, surface=el?.closest('[data-chat-surface]'),bounds=surface?.querySelector('[data-slot="composer-bounds"]')
       if(!el?.closest('[data-slot="chat-overlay"]')||!bounds||!surface.contains(el)||disposed)return
       const sky=document.createElement('canvas');sky.setAttribute('aria-hidden','true')
       Object.assign(sky.style,{position:'absolute',inset:'0',width:'100%',height:'100%',pointerEvents:'none',zIndex:'-1'})
-      const t=rec.current;Object.assign(t,{el,sky,bounds});bounds.appendChild(sky);t.reader=readingLayer(surface,bounds)
+      const t=rec.current;Object.assign(t,{el,sky,bounds});bounds.appendChild(sky)
+      // Landmark canvases insert directly after the sky, below this tint and the text.
+      // CSS compositing keeps the cached scenery intact while dragging the slider.
+      t.veil=document.createElement('div');t.veil.dataset.soraVeil='';t.veil.setAttribute('aria-hidden','true')
+      Object.assign(t.veil.style,{position:'absolute',inset:'0',pointerEvents:'none',zIndex:'-1',display:'none'})
+      bounds.appendChild(t.veil);t.reader=readingLayer(surface,bounds)
       const unprint=prints.mount(t)
       const leave=pool.mount(t),observer=new ResizeObserver(()=>t.paint?.());observer.observe(bounds)
       const unwatch=watchBlank(t,surface)
-      function clean(){unprint();unwatch();observer.disconnect();leave();t.reader.remove();sky.remove();t.paint=null;t.sky=null}
+      function clean(){unprint();unwatch();observer.disconnect();leave();t.reader.remove();t.veil.remove();sky.remove();t.paint=null;t.sky=null}
       cleanups.add(clean);return ()=>{if(cleanups.delete(clean))clean()}
     },[])
     React.useLayoutEffect(()=>{
       const t=rec.current;if(!t.sky||disposed)return
-      Object.assign(t,{width:tile.width,height:tile.height,box:tile.composer,focused:tile.focused,landing:tile.landing,scrolledUp:tile.scrolledUp,fx:effect(wx,dark,s.paused,s.strength)})
+      Object.assign(t,{width:tile.width,height:tile.height,box:tile.composer,focused:tile.focused,landing:tile.landing,scrolledUp:tile.scrolledUp,fx:member(view.themeName)===i?{...effect(wx,dark,s.paused,s.strength),power}:null})
       const draft=tile.sessionId==null&&!tile.busy
       if(draft!==t.draft){t.draft=draft;t.inspect?.()}
       t.sky.dataset.soraSky=PACK[i].name;t.sky.dataset.soraView=variant<3?PACK[variant].name:SCENES[variant][0]
@@ -172,11 +232,26 @@ function activate(ctx){
         if(!t.sky)return
         const claimed=t.el.closest('[data-chat-surface]')?.hasAttribute('data-chat-empty-owned')
         const empty=!tile.busy&&!!(tile.landing||t.blank)&&!claimed
+        const quietReading=s.layout.readingFocus&&!empty&&!claimed
+        // The weather clock can be asleep with its previous composite still visible.
+        if(quietReading&&!t.quietReading)t.reader.hide()
+        t.quietReading=quietReading
         t.sky.dataset.soraState=empty?'empty':'reading'
         const base=look<0&&variant===i?view.theme.colors.background:PACK[tone][dark?'darkColors':'colors'].background
-        t.art={empty,claimed,mode:s.layout.mode,options:{clock,weather:wx,dark,variant,base},
-          key:[i,variant,dark,base,Math.floor(s.now/60000),s.epoch,wx?.time,wx?.kind,wx?.cloud,wx?.dust,clock.phase,window.devicePixelRatio].join('|'),
-          env:{enabled:s.brush&&!s.paused&&member(view.themeName)===i,animate:s.layout.animate,interact:s.layout.interact,echo:s.layout.echo,
+        t.veil.style.display=empty?'none':'block'
+        t.veil.style.backgroundColor=base;t.veil.style.opacity=String(s.veil/100)
+        // No cross-session aggregation. A pinned panorama pins only the scenery.
+        const season=soraSeason(s.layout.season,s.now)
+        const blend=s.layout.keepsakes?seasonBlend(s.layout.season,s.now):null
+        const residue=allowMarks(s)&&wx&&!wx.demo&&!wx.offline&&!wx.keyed&&!status&&member(view.themeName)===i?album.read(Date.now()):null
+        const mark=residue&&{...residue,leaves:season==='autumn'?residue.leaves:0}
+        const busy=taskSignal(tile,s.layout.mode,claimed,s.paused||!s.brush||member(view.themeName)!==i)
+        const trace=s.layout.traces&&wx&&!wx.demo&&!wx.offline&&!wx.keyed&&!status&&member(view.themeName)===i?traces.read(Date.now(),clock):null
+        const count=listen&&!claimed?helpers.count(t,tile.sessionId):0
+        t.art={empty,claimed,mode:s.layout.mode,options:{clock,weather:wx,dark,variant,base,busy,trace,helpers:count,season,blend,mark},
+          key:[i,variant,dark,base,season,busy,count,trace?.kind,!!mark,s.layout.keepsakes,s.layout.traces,Math.floor(s.now/60000),s.epoch,wx?.time,wx?.kind,wx?.cloud,wx?.dust,clock.phase,window.devicePixelRatio].join('|'),
+          env:{power,season,keepsakes:s.layout.keepsakes,weatherStories:s.layout.weatherStories,
+            observed:wx&&!wx.demo&&!wx.offline&&!wx.keyed&&!status?wx.time:null,mementos:s.layout.mementos,festivals:s.layout.festivals,rare:s.layout.rare,revision:target.revision,stories:s.layout.stories,enabled:s.brush&&!s.paused&&member(view.themeName)===i,animate:s.layout.animate,interact:s.layout.interact,echo:s.layout.echo,
             kind:SCENES[variant][0],day:clock.day,strength:s.strength*(empty?1:.83)}}
         prints.stage()
       }
@@ -216,11 +291,11 @@ function activate(ctx){
     const label={color:muted,fontSize:tiny?10:11,fontWeight:550}
     const icon=site&&!tight&&h('span',{'data-sora-link':'','aria-hidden':true,style:{fontSize:14,lineHeight:'16px',fontWeight:650,color:accent}},'↗')
     const fmt=(v,unit='')=>v==null?'—':(wx.offline?Number(v.toFixed(1)):Math.round(v))+unit
-    function air(name,v,limit){
-      const warn=v!=null&&v>=limit
-      const color=warn?PACK[tone][dark?'darkColors':'colors'].destructive:accent
+    function air(name,key){
+      const pm=pmReading(key,wx[key]),color=pm.grade<0?muted:pmInks[dark?'dark':'light'][pm.grade]
+      const title=name+' · '+pm.name+(pm.grade<0?'':' · '+pm.text+' µg/m³')
       return h('span',{'data-sora-air':name,style:{...row,flex:'none',gap:tiny?3:5}},
-        h('span',{style:label},name),h('strong',{style:{fontSize:tiny?12:13,fontWeight:750,background:'color-mix(in srgb,'+color+' 10%,'+panel+')',color,borderRadius:5,padding:tiny?'0 3px':'0 6px'}},fmt(v)))
+        h('span',{style:label},name),h('strong',{title,'data-grade':pm.name,style:{fontSize:tiny?12:13,fontWeight:750,background:'color-mix(in srgb,'+color+' 10%,'+panel+')',color,borderRadius:5,padding:tiny?'0 3px':'0 6px'}},pm.text))
     }
     const reading=wx&&!status&&!(wx.offline&&(!wx.hasObservation||wx.expired))
     const city=place&&h('span',{'data-sora-region':'',dir:'auto',style:{...clip,color:accent,fontWeight:750,maxWidth:wide?124:154}},place)
@@ -231,7 +306,7 @@ function activate(ctx){
       !wide&&!micro&&h('span',{style:label},wx.demo?'':wx.offline?localClock(wx.time):stamp(wx.time,wx.offset)),!wide&&icon)
       :h('span',{style:{...row,...clip}},city,h('span',{style:clip},status|| (wx?.offline?lines[1]:'날씨 연결 꺼짐')))
     const airRow=reading&&h('span',{'data-sora-particles':'',style:{...row,flex:'none',justifyContent:'space-between',...(wide?{borderLeft:'1px solid color-mix(in srgb,'+muted+' 28%,transparent)',paddingLeft:11}:{})}},
-      air(tiny?'PM10':'미세먼지',wx.pm10,81),air(tiny?'PM2.5':'초미세먼지',wx.pm25,36),
+      air(tiny?'PM10':'미세먼지','pm10'),air(tiny?'PM2.5':'초미세먼지','pm25'),
       h('span',{style:label},'µg/m³'),wide&&caption&&h('span',{style:{...label,marginLeft:4}},caption),wide&&icon)
     return h('div',{ref:node,'data-sora-tile':'',style:{position:'absolute',inset:0,pointerEvents:'none',userSelect:'none'}},
       h('style',null,readingCSS),
@@ -241,7 +316,7 @@ function activate(ctx){
           background:panel,border:'1px solid color-mix(in srgb,'+accent+' 29%,'+panel+')',borderRadius:11,color:ink,
           display:'flex',flexDirection:wide?'row':'column',gap:wide?11:3,padding:tight?'4px 4px':tiny?'4px 7px':'5px 10px',lineHeight:'18px',textAlign:'left',fontSize:tiny?11:12,fontWeight:550,fontVariantNumeric:'tabular-nums',width:'max-content',maxWidth:space}},
           main,airRow),
-        member(view.themeName)===i&&s.visible&&h(QuickScene,{target,variant,layout:s.layout,compact,accent,ink,panel,muted})))
+        member(view.themeName)===i&&s.visible&&h(QuickScene,{target,variant,crew:listen?helpers.count(rec.current,tile.sessionId):0,wx,now:s.now,dark,paused:s.paused,veil:s.veil,veilError:s.veilError,layout:s.layout,compact,accent,ink,panel,muted})))
   }
   const cleanups=new Set()
   const buttonStyle={font:'inherit',fontSize:13,background:'var(--theme-card-seed,var(--card))',color:'var(--dt-foreground,var(--foreground))',border:'1px solid var(--dt-border,var(--border))',borderRadius:9,padding:'7px 11px',maxWidth:'100%',cursor:'pointer'}
@@ -257,8 +332,9 @@ function activate(ctx){
       }catch{say('저장되지 않았습니다. 앱의 저장 공간을 확인해 주세요.')}
   }
   // One trigger on the focused tile. The native top layer escapes clipped split panes.
-  function QuickScene({target,variant,layout,compact,accent,ink,panel,muted}){
+  function QuickScene({target,variant,crew,wx,now,dark,paused,veil,veilError,layout,compact,accent,ink,panel,muted}){
     const [scope,toggle]=React.useState(null),[error,fail]=React.useState('')
+    const [viewMode,setViewMode]=React.useState('normal'),expanded=viewMode!=='normal'
     const dialog=React.useRef(null),trigger=React.useRef(null)
     const {key,owner,look,revision}=target,pinned=layout.mode==='wide'&&layout.pin>=0
     const enabled=pinned||!!key
@@ -266,6 +342,15 @@ function activate(ctx){
     const open=scope===identity
     React.useLayoutEffect(()=>{if(scope!==null&&!open)toggle(null)},[scope,open])
     const end=()=>{dialog.current?.close();toggle(null);trigger.current?.focus({preventScroll:true})}
+    function back(){
+      if(expanded)setViewMode(viewMode==='quiet'?'large':'normal')
+      else end()
+    }
+    function escape(e){
+      if(e.key!=='Escape'||e.nativeEvent?.isComposing||e.defaultPrevented)return
+      e.preventDefault();e.stopPropagation()
+      if(!e.repeat)back()
+    }
     React.useLayoutEffect(()=>{
       const el=dialog.current
       if(!open||!el||disposed)return
@@ -286,24 +371,44 @@ function activate(ctx){
       }else if(!storeScene(target,index,fail))return
       end()
     }
+    function adjust(value){
+      if(!disposed&&dialog.current?.open&&!document.hidden&&enabled&&revision===sceneOwnerRevision)setVeil(value)
+    }
     const name=SCENES[variant][1]
+    const crewHint=crew>0?'현재 이 대화에서 작업 중인 서브에이전트: '+crew+'명':undefined
     const border='1px solid color-mix(in srgb,'+accent+' 29%,'+panel+')'
     const control={background:panel,border,borderRadius:10,pointerEvents:'auto',color:accent,cursor:'pointer',fontFamily:'inherit',fontSize:12,fontWeight:650,display:'inline-flex',gap:5,alignItems:'center',justifyContent:'center',lineHeight:1.25,whiteSpace:'nowrap',boxSizing:'border-box',padding:0}
     return h(React.Fragment,null,
-      h('button',{ref:trigger,type:'button','data-sora-pick':'','aria-label':'배경 변경','aria-haspopup':'dialog','aria-expanded':open,title:'배경 변경 · '+name,
-        style:{...control,width:compact?32:64,flex:'none',minHeight:30,alignSelf:'stretch','--sora-tone':accent},
-        onClick:e=>{e.stopPropagation();if(!disposed){fail('');toggle(identity)}}},
-        h('svg',{'aria-hidden':true,width:17,height:17,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 16l5-5 4 4 3-3 6 6M16 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z'})),!compact&&'배경'),
-      open&&h('dialog',{ref:dialog,role:'dialog','aria-modal':true,'aria-label':'배경 변경','data-sora-gallery':'',
-        onCancel:e=>{e.preventDefault();end()},onClick:e=>{e.stopPropagation();if(e.target===dialog.current){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)end()}},
-        style:{pointerEvents:'auto',position:'fixed',inset:0,margin:'auto',width:'min(646px,94vw)',maxWidth:'94vw',maxHeight:'min(86vh,710px)',padding:0,border,borderRadius:18,background:panel,color:ink,fontFamily:'inherit',boxSizing:'border-box',overflow:'auto',overscrollBehavior:'contain',boxShadow:'0 16px 56px #06142738','--sora-tone':accent}},
-        h('div',{style:{position:'sticky',top:0,background:panel,padding:'14px 16px 10px',zIndex:1,borderBottom:border}},
+      h('button',{ref:trigger,type:'button','data-sora-pick':'','aria-label':'배경 변경','aria-haspopup':'dialog','aria-expanded':open,title:'배경 변경 · '+name+(crew?' · 서브에이전트 '+crew+'명 활동 중':''),
+        'aria-description':crewHint,
+        style:{...control,position:'relative',overflow:'visible',width:compact?32:64,flex:'none',minHeight:30,alignSelf:'stretch','--sora-tone':accent},
+        onClick:e=>{e.stopPropagation();if(!disposed){fail('');setViewMode('normal');toggle(identity)}}},
+        h('svg',{'aria-hidden':true,width:17,height:17,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinejoin:'round',strokeLinecap:'round'},h('path',{d:'M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1ZM3 16l5-5 4 4 3-3 6 6M16 8.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z'})),!compact&&'배경',
+        crew>0&&h('span',{'aria-hidden':true,'data-sora-crew':'',title:crewHint,style:{position:'absolute',top:-7,right:-5,display:'inline-flex',alignItems:'center',gap:3,padding:'0 5px',borderRadius:10,border:'1px solid #69491f',background:'#ffe4a2',color:'#422713',fontFamily:'inherit',fontSize:11,lineHeight:'16px',fontWeight:750,fontVariantNumeric:'tabular-nums',pointerEvents:'auto',cursor:'pointer'}},
+          h('svg',{width:9,height:10,style:{pointerEvents:'none'},viewBox:'0 0 10 12',fill:'currentColor'},h('path',{d:'M5 0Q5.6 5 10 6Q5.6 7 5 12Q4.4 7 0 6Q4.4 5 5 0Z'})),String(crew))),
+      open&&h('dialog',{ref:dialog,role:'dialog','aria-modal':true,'aria-label':'배경 변경','data-sora-gallery':'','data-sora-view':viewMode,
+        onKeyDown:escape,onCancel:e=>{e.preventDefault();e.stopPropagation();back()},
+        onClick:e=>{e.stopPropagation();if(e.target===dialog.current){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)back()}},
+        style:{pointerEvents:'auto',position:'fixed',inset:0,margin:'auto',padding:0,border,borderRadius:18,background:panel,color:ink,fontFamily:'inherit',boxSizing:'border-box',overscrollBehavior:'contain',boxShadow:'0 16px 56px #06142738','--sora-tone':accent,
+          ...(expanded?{width:'calc(100vw - 16px)',height:'calc(100dvh - 16px)',maxWidth:'100vw',maxHeight:'100dvh',overflow:'hidden'}:
+            {width:'min(646px,94vw)',maxWidth:'94vw',maxHeight:'min(86vh,710px)',overflow:'auto'})}},
+        !expanded&&h('div',{style:{position:'sticky',top:0,background:panel,padding:'14px 16px 10px',zIndex:1,borderBottom:border}},
           h('div',{style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}},h('strong',{style:{fontSize:17}},'배경 변경'),h('button',{type:'button',onClick:end,style:{...control,padding:'6px 11px'}},'닫기')),
           h('div',{style:{color:muted,fontSize:12,lineHeight:1.5,marginTop:4,overflowWrap:'anywhere'}},pinned?'이 기기의 통합 배경 · 고정':key?sceneOwnerLabel(owner)+' · 이 기기에 저장':'대화의 연결과 프로필을 확인할 수 없어 미리보기만 가능합니다.','  /  ',name),
           error&&h('div',{role:'alert',style:{fontSize:12,marginTop:5}},error)),
-        h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,124px),1fr))',padding:14,gap:10}},
+        !expanded&&h('div',{style:{padding:'12px 16px 0',fontSize:13,lineHeight:1.5}},
+          h('div',{style:{display:'flex',alignItems:'center',gap:8,flexWrap:'wrap'}},
+            h('strong',null,'대화 중 가림막 불투명도'),
+            h('span',{style:{color:accent,fontWeight:700,fontVariantNumeric:'tabular-nums'}},veil+'%'),
+            h('button',{type:'button',disabled:!enabled,onClick:()=>adjust(DEFAULT_VEIL),style:{...control,marginLeft:'auto',padding:'5px 9px'}},'기본값')),
+          h('input',{type:'range',min:0,max:100,step:1,value:veil,disabled:!enabled,'aria-label':'대화 중 가림막 불투명도','aria-valuetext':veil+'%',
+            style:{display:'block',width:'100%',margin:'3px 0',height:24,accentColor:accent,cursor:'pointer'},onChange:e=>adjust(e.currentTarget.valueAsNumber)}),
+          h('div',{style:{fontSize:12,color:muted,wordBreak:'keep-all'}},'낮출수록 풍경이 선명해집니다. 이 기기의 모든 대화에 적용되며 빈 화면은 그대로입니다.'),
+          veilError&&h('div',{role:'alert',style:{fontSize:12}},'저장하지 못해 이 창에만 적용했습니다.')),
+        h(GalleryPreview,{key:'preview',viewMode,setViewMode,variant,wx,now,dark,paused,accent,ink,panel,muted,seasonMode:layout.season,keepsakes:layout.keepsakes,journal:stories.journal,mementos:layout.mementos}),
+        !expanded&&h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,124px),1fr))',padding:14,gap:10}},
           SCENES.map(([id],index)=>h(SceneButton,{key:id,index,selected:index===variant,disabled:!enabled,chooseScene:choose}))),
-        h('div',{style:{padding:'0 14px 14px',display:'flex',alignItems:'center',flexWrap:'wrap',gap:10}},
+        !expanded&&h('div',{style:{padding:'0 14px 14px',display:'flex',alignItems:'center',flexWrap:'wrap',gap:10}},
           enabled&&h('button',{type:'button',style:{...control,padding:'8px 10px'},onClick:()=>choose(-1)},pinned?'활성 프로필 따르기':'외관 따르기'),
           h('span',{style:{color:muted,fontSize:12}},'배경을 바꿔도 날씨 위치는 유지됩니다.'))))
   }
@@ -351,12 +456,27 @@ function activate(ctx){
       line(switcher('통합 배경',wide,{mode:'wide'}),switcher('세션별 배경',!wide,{mode:'tile'})),
       sub(wide?'기본값 · 분할된 대화 영역 전체에 해와 달, 풍경을 한 번만 그립니다.':'각 대화에 풍경 전체를 표시합니다. 움직임은 선택한 대화에서만 재생합니다.'),
       wide&&line(h('label',null,'통합 배경 기준　',h('select',{value:layout.pin,'aria-label':'통합 배경 기준',style:{...buttonStyle,maxWidth:'100%'},onChange:e=>setLayout({pin:Number(e.target.value)})},h('option',{value:-1},'활성 프로필 따르기'),SCENES.map(([id,label],n)=>h('option',{key:id,value:n},'고정 · '+label))))),
-      line(...[['animate','랜드마크 자동 움직임'],['interact','마우스 상호작용'],['echo','풍경 연쇄 효과']].map(([id,name])=>h('label',{key:id,style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},h('input',{type:'checkbox',checked:layout[id],onChange:e=>setLayout({[id]:e.target.checked})}),name))),
-      sub('연쇄 효과는 랜드마크를 조작한 뒤 잠깐 나타납니다. 세 옵션은 이 기기의 소라 창에 공통으로 저장됩니다. 비·눈의 커서 효과는 그대로입니다.'),
+      line(h('label',null,'계절 풍경　',h('select',{'aria-label':'계절 풍경',style:buttonStyle,value:layout.season,onChange:e=>setLayout({season:e.target.value})},
+        Object.entries(SORA_SEASONS).map(([id,label])=>h('option',{key:id,value:id},id==='auto'?'자동 · 한국 기준':label))))),
+      sub('봄꽃, 여름 녹음, 가을 단풍, 겨울 가지를 풍경에 더합니다. 날짜 기준은 한국 시간입니다. 계절을 바꿔도 실제 날씨는 바뀌지 않습니다.'),
+      line(...[['readingFocus','읽기 집중'],['animate','랜드마크 자동 움직임'],['interact','마우스 상호작용'],['echo','풍경 연쇄 효과'],['stories','풍경 이야기'],['keepsakes','풍경의 기억'],['weatherStories','날씨 이야기'],['mementos','이야기 뒤 여운'],['festivals','기념일'],['rare','희귀 장면'],['traces','비·눈이 그친 뒤 흔적'],['helpers','서브에이전트 동행 표시']].map(([id,name])=>h('label',{key:id,style:{display:'inline-flex',alignItems:'center',gap:6,cursor:'pointer'}},h('input',{type:'checkbox',checked:layout[id],onChange:e=>setLayout({[id]:e.target.checked})}),name))),
+      sub('읽기 집중 · 대화가 있는 창에서는 본문 뒤의 비·눈을 숨기고 랜드마크 자동 움직임과 이야기를 멈춥니다. 통합 배경은 보이는 대화가 하나라도 있으면 함께 멈춥니다. 마우스 반응과 배경 미리보기는 그대로입니다.'),
+      sub('연쇄 효과는 랜드마크를 조작한 뒤 잠깐 나타납니다. 이 설정은 이 기기의 소라 창에 공통으로 저장됩니다. 비·눈의 커서 효과는 그대로입니다.'),
+      sub('날씨 이야기 · 자동·도시 지정 날씨가 연속으로 들어올 때 풍경에 맞는 짧은 장면을 보여 줍니다. 자동 움직임과 풍경 이야기가 켜져 있어야 합니다. 배경 → 장면 한 컷에서 날씨 이야기를 선택하면 기다리지 않고 볼 수 있습니다.'),
+      sub('풍경 이야기는 자동 움직임이 켜져 있을 때 가끔 나타납니다. 세 장면이 이어지며 기념일과 희귀 장면은 별도로 등장합니다. 끝까지 자동 재생한 장면의 완료 여부와 회차, 마지막 연출 시각을 기기에 기록합니다. 배경 → 풍경 수첩에서 확인하세요. 이야기 뒤 여운을 켜면 풍경에 따라 동물과 바람, 불빛의 움직임이 이어집니다. Ctrl+K → 소라: 이야기 시연은 기록을 바꾸지 않습니다.'),
+      sub('동행 표시는 현재 로컬 대화에서 확인된 서브에이전트를 풍경 속에 그립니다. 배경 버튼의 숫자는 확인된 인원입니다. 공간이 부족하면 그림만 묶어서 표시합니다. 원격이거나 소속을 확인할 수 없을 때는 표시하지 않습니다.'),
+      sub('풍경의 기억 · 자동 계절은 두 주에 걸쳐 바뀌고, 세 막을 마친 동물이 다시 찾아옵니다. 가을 강풍에는 낙엽이 움직입니다. 비·눈 뒤 흔적도 켜면 같은 지역의 잔설과 물기가 천천히 사라집니다.'),
+      heading('다음에 이어 볼 흔적'),
+      sub('기본은 이 창에서만 유지합니다. 고정 도시 연결 시에만 선택할 수 있으며 이 기기의 소라 창에 공통입니다. 켜면 장식 강도·위치·감쇠 등급과 시간 정보만 남깁니다. 위치와 관측 원본은 추가 저장하지 않습니다.'),
+      line(act('다시 열어도 흔적 유지',()=>remember(true),album.confirmed(s.point),disabled||!allowMarks(s)||!Array.isArray(s.point)||!places.includes(s.point)||album.confirmed(s.point)),
+        act('흔적 지우고 유지 끄기',()=>remember(false),false,disabled)),
+      sub('지역을 다시 연결하거나 흔적 또는 풍경의 기억을 끄면 저장을 해제합니다. 수첩의 완주 기록은 지우지 않습니다.'),
+      (s.markError||album.warning)&&h('div',{role:'alert'},'흔적 저장 또는 해제를 확인할 수 없습니다. 저장소 상태를 확인하고 다시 시도하세요.'),
       s.layoutError&&h('div',{role:'alert'},'저장하지 못해 이 창에만 적용했습니다.'),
       heading('이 창의 날씨'),h('div',{role:'status'},disabled?'먼저 외관에서 소라 테마를 선택하세요.':status||(wx?wx.label+' · '+report(wx,clock).join(' / '):'연결 안 됨 · 기기 시각으로 하늘만 표시')),
       wx?.offline&&sub(offlineCaption(wx,s.now)),
       wx&&!wx.demo&&!wx.offline&&sub(`현지 날씨 ${stamp(wx.time,wx.offset)} · 대기 ${stamp(wx.airTime,wx.offset)} · ${wx.pm10==null||wx.pm25==null?'일부 대기 정보 없음':wx.dust?'먼지 효과 켜짐':'먼지 효과 없음'}`),
+      sub('미세먼지 · 초미세먼지: 파랑은 좋음, 초록은 보통, 노랑은 나쁨, 빨강은 매우 나쁨입니다. 두 값 중 더 나쁜 쪽에 맞춰 황사 효과가 짙어집니다. 실제 황사 관측이나 경보는 아닙니다.'),
       sub('현재 방식: '+(s.local?'오프라인':s.sample?'시연':sourceCaption(s.point))+' · 이 기기의 모든 소라 창에 공통입니다.'),
       s.saveError&&h('div',{role:'alert'},'설정 저장 실패 · 이 창에만 적용했습니다. 다시 열면 이전 방식이 사용될 수 있습니다.'),
       heading('자동 날씨 · 기본값'),sub('테마를 선택하면 GeoJS가 공인 IP로 도시를 추정하고 Open-Meteo에 소수 첫째 자리 좌표를 보내 약 15분마다 갱신합니다. VPN 등으로 위치가 틀리면 도시를 한 번 지정하세요. 지정 도시는 IP 추정을 사용하지 않습니다.'),
@@ -376,21 +496,29 @@ function activate(ctx){
       sub('실시간 정보창을 누르면 기본 브라우저에서 네이버 날씨(기본) 또는 WeatherAPI.com(개인 키)이 열립니다. 지역과 키는 링크에 포함하지 않습니다. 눈이 쌓인 곳을 쓸어 보세요. 시스템 동작 줄이기가 우선합니다.'),
       line(act(s.brush?'풍경 반응 끄기':'풍경 반응 켜기',()=>change({brush:!get().brush}))),
       sub(layout.interact?'빈 풍경을 왼쪽 클릭하면 별빛·꽃잎·물결이 나타납니다. '+(layout.echo?sceneTips:classicTips)[wide&&layout.pin>=0?layout.pin:look<0?Math.max(0,i):look]+' 풍경 반응을 끄면 랜드마크도 멈춥니다.':'마우스 상호작용이 꺼져 있습니다.'),
-      heading('날씨 시연 · 자동 연결 끄기'),line(...[['맑음','none'],['비','rain'],['눈','snow'],['먼지','none',true],['비와 먼지','rain',true]].map(([name,k,d])=>act(name,()=>select(null,sample(k,d)),false,disabled))),sub('시연에서 실제 날씨로 돌아가려면 위에서 지역을 다시 연결하세요.'))
+      heading('날씨 시연 · 자동 연결 끄기'),line(...[['맑음','none'],['비','rain'],['눈','snow'],['먼지 · 보통','none',2],['먼지 · 나쁨','none',4],['먼지 · 매우 나쁨','none',6],['비와 먼지','rain',4]].map(([name,k,d])=>act(name,()=>select(null,sample(k,d)),false,disabled))),sub('시연에서 실제 날씨로 돌아가려면 위에서 지역을 다시 연결하세요.'))
   }
   function pulse(){if(!document.hidden)change({now:Date.now(),visible:true})}
-  ctx.addEventListener(window,'storage',e=>{if(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+SPLIT_KEY)change({layout:readLayout(),layoutError:false});if(e.key==='hermes.plugin.'+THEME.name+'.'+SOURCE_KEY||e.key===null){if(e.newValue==null)select(null,null,null,false);else syncSource();return}const key=keyFor(owners?.get?.());if(key&&(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+key))change({})})
+  ctx.addEventListener(window,'storage',e=>{
+    if(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+VEIL_KEY)change({veil:readVeil(),veilError:false})
+    if(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+PATINA_PERMISSION){album.bind(get().point);change({markError:false})}
+    if(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+SPLIT_KEY){const layout=readLayout();if(!layout.traces)traces.reset();if(!layout.keepsakes||!layout.traces)album.reset();change({layout,layoutError:false})}
+    if(e.key==='hermes.plugin.'+THEME.name+'.'+SOURCE_KEY||e.key===null){if(e.newValue==null)select(null,null,null,false);else syncSource();return}const key=keyFor(owners?.get?.());if(key&&(e.key===null||e.key==='hermes.plugin.'+THEME.name+'.'+key))change({})})
   ctx.addEventListener(window,'resize',prints.stage)
   ctx.setInterval(pulse,30000)
   ctx.addEventListener(document,'visibilitychange',()=>document.hidden?change({visible:false}):pulse())
-  ctx.onDispose(()=>{disposed=true;attempt=null;life.abort();snapshot={...snapshot,local:null,sample:null,point:null};for(const fn of cleanups)fn();cleanups.clear();pool.dispose();prints.dispose();listeners.clear()})
+  ctx.onDispose(()=>{disposed=true;attempt=null;life.abort();snapshot={...snapshot,local:null,sample:null,point:null};for(const fn of cleanups)fn();cleanups.clear();pool.dispose();prints.dispose();helpers.dispose();traces.reset();album.reset();fronts.reset();power.dispose();listeners.clear()})
   ctx.register({id:'weather',area:SDK.CHAT_OVERLAY_AREA,render:Overlay})
   ctx.registerSettingsPage({id:'sky',title:'소라 · 창가의 날씨',icon:'cloud',render:Settings})
   ctx.register({id:'sora-settings',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.settings',label:'소라: 날씨 연결 및 효과 설정',run:()=>SDK.host.navigate(SDK.pluginSettingsHref(THEME.name))}})
+  ctx.register({id:'sora-story',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.story',label:'소라: 이야기 시연',run:()=>{
+    const go=()=>{if(!disposed&&!stories.preview())SDK.host.notify?.({kind:'info',message:'소라 대화의 맨 아래에서 자동 움직임과 풍경 이야기를 켜고 다시 시도하세요. 읽기 집중 중에는 배경 → 풍경 수첩에서 미리 보세요.'})}
+    if(ctx.setTimeout)ctx.setTimeout(go,250);else go()
+  }}})
   ctx.register({id:'sora-pause',area:SDK.PALETTE_AREA,data:{id:'newmeta-sora.pause',label:'소라: 움직임 정지 또는 재개',run:()=>change({paused:!get().paused})}})
 }
 export default {
-  id: THEME.name, name: THEME.label, version:'1.5.3',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
+  id: THEME.name, name: THEME.label, version:'1.15.0',description:'테마 선택 시 GeoJS IP 지역 추정과 Open-Meteo 날씨 조회가 시작됩니다. 설정에서 해제할 수 있습니다.',defaultEnabled:false,
   register(ctx){
     for(const data of PACK)ctx.register({id:data.name,area: SDK.THEMES_AREA,data})
     if(SDK.CHAT_OVERLAY_AREA&&SDK.useChatOverlay&&SDK.useTheme&&SDK.useQuery&&SDK.PALETTE_AREA&&SDK.pluginSettingsHref&&ctx.registerSettingsPage&&ctx.addEventListener&&ctx.onDispose&&ctx.setInterval)activate(ctx)

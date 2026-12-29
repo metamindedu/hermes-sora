@@ -154,7 +154,7 @@ function printEcho(env,part,sky,preview,group){
         layer=document.createElement('canvas');layer.dataset.soraEcho=kind;layer.setAttribute('aria-hidden','true')
         c=fitCanvas(layer,box.w,box.h,mill?35000:56000);if(!c)return stop()
         if(!group){
-          Object.assign(layer.style,{position:preview?'fixed':'absolute',pointerEvents:'none',inset:'auto',zIndex:preview?'0':'-1',opacity:preview?'1':env.empty?'.91':'.32',width:box.w+'px',height:box.h+'px'})
+          Object.assign(layer.style,{position:preview?'fixed':'absolute',pointerEvents:'none',inset:'auto',zIndex:preview?'0':'-1',opacity:preview?'1':'.91',width:box.w+'px',height:box.h+'px'})
           sky.after(layer)
         }
       }

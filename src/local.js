@@ -20,7 +20,7 @@ function offlineWeather(record,now){
   const [,text,kind,cloud]=expired?observations[0]:record.selected
   const {temp=null,humidity=null,pm10=null,pm25=null}=expired?{}:record
   const solar=localSolar(now,lat,lon)
-  return {...solar,offline:true,label,time,expired,hasObservation,text:expired?'입력 만료':text,kind,cloud,temp,humidity,pm10,pm25,wind:0,intensity:record.selected[0]==='drizzle'?.32:.85,dust:dustLevel(pm10==null?null:Math.round(pm10),pm25==null?null:Math.round(pm25))}
+  return {...solar,offline:true,label,time,expired,hasObservation,text:expired?'입력 만료':text,kind,cloud,temp,humidity,pm10,pm25,wind:0,intensity:record.selected[0]==='drizzle'?.32:.85,dust:dustLevel(pm10,pm25)}
 }
 function localClock(seconds){return new Date(seconds*1000).toTimeString().slice(0,5)}
 function nextSun(wx,now){const e=wx.events.find(e=>e.t>now/1000);return e?`${e.rise?'일출':'일몰'} ${localClock(e.t)}`:wx.day?'해가 떠 있음':'해가 져 있음'}

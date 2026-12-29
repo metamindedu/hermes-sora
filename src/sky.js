@@ -2,6 +2,46 @@
 const minmax=(v,a=0,b=1)=>Math.max(a,Math.min(v,b))
 const mix=(a,b,t)=>'#'+[1,3,5].map(i=>Math.round(parseInt(a.slice(i,i+2),16)*(1-t)+parseInt(b.slice(i,i+2),16)*t).toString(16).padStart(2,'0')).join('')
 const choose=(x,y,t)=>x.map((c,i)=>mix(c,y[i],minmax(t)))
+// Geocentric phase angle, simplified low-precision lunar longitude series.
+// UTC day since J2000. The arc uses Sora's night track, not a moonrise forecast.
+function lunarPhase(ms){
+  const d=ms/86400000-10957.5, rad=Math.PI/180
+  const D=297.8502+12.19074912*d, M=357.5291+.98560028*d
+  const m=134.9634+13.06499295*d, f=93.2721+13.22935024*d
+  const sine=a=>Math.sin(a*rad)
+  const elong=D+6.289*sine(m)+1.274*sine(2*D-m)+.658*sine(2*D)+.214*sine(2*m)
+    -2.1*sine(M)-.114*sine(2*f)-.059*sine(2*D-2*m)-.057*sine(2*D-M-m)
+    +.053*sine(2*D+m)+.046*sine(2*D-M)-.035*sine(D)-.02*sine(2*M)
+  return ((elong%360)+360)%360/360
+}
+function nightLight(phase,cloud,dust){
+  const lit=(1-Math.cos(phase*2*Math.PI))/2
+  const clarity=(1-.78*minmax(cloud))*(1-.6*minmax((dust||0)/6))
+  return {lit,clarity,shine:lit*clarity}
+}
+function moonCut(c,x,y,R,phase,lit){
+  // Trace the bright limb, then return along the terminator. Mirror when waning.
+  const half=Math.PI/2,k=1-2*lit
+  c.translate(x,y);if(phase>.5)c.scale(-1,1)
+  c.beginPath();c.arc(0,0,R,-half,half)
+  if(Math.abs(k)<.0001)c.lineTo(0,-R)
+  else c.ellipse(0,0,Math.abs(k)*R,R,0,half,k>0?-half:3*half,k>0)
+  c.closePath();c.clip()
+}
+// A small separate lantern, never part of a manual on/off switch or hit area.
+function taskLight(c,x,y,r,flower=false){
+  c.save();c.translate(x,y);c.scale(r,r)
+  const g=c.createRadialGradient(0,0,0,0,0,6)
+  g.addColorStop(0,'#fff8c6');g.addColorStop(.23,flower?'#ff91bde6':'#ffb13fd9');g.addColorStop(.54,'#ff96204d');g.addColorStop(1,'#ff9e2700')
+  c.fillStyle=g;c.fillRect(-6,-6,12,12)
+  if(flower){
+    c.fillStyle='#ffb2ba';for(let i=0;i<5;i++){c.rotate(2*Math.PI/5);c.beginPath();c.ellipse(0,-1.1,.72,1.02,0,0,2*Math.PI);c.fill()}
+  }else{
+    c.fillStyle='#753e23';c.fillRect(-.88,-1.09,1.76,2.18)
+    c.fillStyle='#ffb540';c.fillRect(-.68,-.87,1.36,1.74)
+  }
+  c.fillStyle='#ffffe3';c.beginPath();c.arc(0,0,.56,0,2*Math.PI);c.fill();c.restore()
+}
 function sunPath(now,weather){
   const ts=now/1000, d=new Date(now), marks=[]
   if(weather?.events?.length) marks.push(...weather.events)
@@ -13,7 +53,7 @@ function sunPath(now,weather){
   const p=valid?minmax((ts-a.t)/(b.t-a.t)):(ts/86400%1)
   const edge=valid?(p<.5?a:b):null, delta=edge?Math.abs(ts-edge.t):Infinity
   const glow=minmax(1-delta/2700), light=day?1-.5*glow:.5*glow
-  return {day,p,glow,light,dawn:!!edge?.rise,phase:delta<=1500?(edge.rise?'일출':'일몰'):day?'낮':'밤'}
+  return {day,p,glow,light,lunar:lunarPhase(now),dawn:!!edge?.rise,phase:delta<=1500?(edge.rise?'일출':'일몰'):day?'낮':'밤'}
 }
 function fitCanvas(canvas,w,h,budget=3000000){
   const r=Math.min(window.devicePixelRatio||1,2,Math.sqrt(budget/(w*h)))
@@ -22,7 +62,7 @@ function fitCanvas(canvas,w,h,budget=3000000){
   const c=canvas.getContext('2d');if(!c)return null
   c.setTransform(W/w,0,0,H/h,0,0);c.clearRect(0,0,w,h);return c
 }
-function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=h,showcase=false,live=null}){
+function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=h,showcase=false,edgeToEdge=false,live=null,busy=false,trace=null,helpers=0,season=null,blend=null,mark=null}){
   if(w<1||h<1)return
   const c=fitCanvas(canvas,w,h,2050000);if(!c)return
   const {p,day,light,glow,dawn}=clock
@@ -33,11 +73,17 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   const noon=[['#609bcc','#bde4ed','#fff3d6','#4b8098','#1c425c'],['#63a8ac','#c5ede0','#fff2cc','#437671','#103c41'],['#8c90c8','#f2cbd5','#ffedc8','#916383','#492e55']]
   const twilight=dawn?['#605c94','#f59787','#ffe3ad','#765677','#392e52']:['#434075','#e17b6e','#ffc678','#784360','#311f42']
   const cloud=(weather?.cloud??0)/100
+  const lunar=clock.lunar??.5
+  const {lit:litFace,clarity,shine}=day?{lit:1,clarity:1,shine:1}:nightLight(lunar,cloud,weather?.dust)
+  const glint=(a)=>lamp+Math.round(a*shine).toString(16).padStart(2,'0')
+  const band=.28+.72*Math.sqrt(shine)
   let pal=choose(choose(colors[tone],noon[tone],light),twilight,glow)
   pal=choose(pal,['#526679','#94a9b5','#c0cbd1','#4c6478','#263d50'],cloud*.48)
+  if(!day)pal=pal.map((v,i)=>mix(v,i<2?'#aaccec':'#cee6ef',shine*(i<2?.056:.105)))
   const [top,mid,haze,far,near]=pal
   // Keep the horizon above the dock while carrying the foreground to the bottom.
-  const H=showcase?Math.min(h*.91,Math.max(h*.52,room/.83))
+  // Multi-row preview controls can occupy over half of a narrow screen.
+  const H=showcase&&edgeToEdge?h:showcase?Math.min(h*.91,Math.max(Math.min(170,h*.52),room/.83))
     :landing?h
     :Math.min(h,Math.max(h*.82,room+h*.115))
   c.save();c.beginPath();c.rect(0,0,w,H);c.clip()
@@ -46,7 +92,7 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   function disc(x,y,r,col){c.fillStyle=col;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()}
   function bloom(x,y,r,col){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,col);g.addColorStop(1,col.slice(0,7)+'00');disc(x,y,r,g)}
   c.fillStyle=grad(0,H,[[0,top],[.42,mid],[.70,haze],[.73,far],[1,near]]);c.fillRect(0,0,w,H)
-  c.globalAlpha=(1-light)*(1-cloud*.85)
+  c.globalAlpha=(1-light)*(1-cloud*.85)*(day?1:1-.46*shine)
   for(let i=0;i<Math.min(480,w*.19);i++){
     const a=rand()*w,b=rand()*line*.76,r=.24+rand()**4*1.22
     disc(a,b,r,'#fff9df');if(r>1.28){c.fillStyle='#faf4dc99';c.fillRect(a-.36,b-r*2,.72,r*4);c.fillRect(a-r*2,b-.36,r*4,.72)}
@@ -68,9 +114,18 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   }
   z=seed+100
   const lamp=day?'#fff2bb':'#fff5da'
-  bloom(x,y,R*5.8,day?'#ffe391be':'#d5f2ff70');disc(x,y,R*1.32,lamp+'20');disc(x,y,R*1.14,lamp+'40');disc(x,y,R,lamp)
-  if(!day){for(let i=0;i<12;i++){const a=rand()*6.28,b=rand()*.78;disc(x+R*b*Math.cos(a),y+R*b*Math.sin(a),R*(.025+rand()*.14),'#958f8124')}}
-  else {
+  if(!day){
+    if(litFace>.0003){
+      c.save();c.globalAlpha=shine
+      bloom(x,y,R*(3+2.8*litFace),'#d5f2ff85');disc(x,y,R*1.14,lamp+'26')
+      c.restore()
+      c.save();moonCut(c,x,y,R,lunar,litFace);c.globalAlpha=clarity
+      disc(0,0,R,lamp)
+      for(let i=0;i<12;i++){const a=rand()*6.28,b=rand()*.78;disc(R*b*Math.cos(a),R*b*Math.sin(a),R*(.025+rand()*.14),'#958f8124')}
+      c.restore()
+    }
+  }else {
+    bloom(x,y,R*5.8,'#ffe391be');disc(x,y,R*1.32,lamp+'20');disc(x,y,R*1.14,lamp+'40');disc(x,y,R,lamp)
     const flame=grad(y-R,y+R,[[0,'#fffef0'],[.6,'#fff3b5'],[1,glow>.2?'#ffb46f':'#ffe398']]);disc(x,y,R,flame)
     c.strokeStyle='#fff8dc66';c.lineWidth=.9;c.beginPath();c.arc(x,y,R*1.63,0,2*Math.PI);c.stroke()
   }
@@ -108,7 +163,7 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   // The ground seed does not depend on how many stars or clouds are drawn.
   z=seed+900
   if(variant>2){
-    landscape({live,c,w,H,kind,rand,day,light,glow,top,mid,haze,far,near,x,y,R,lamp,grad,bloom,disc,snow:['snow','mixed'].includes(weather?.kind)})
+    landscape({live,c,w,H,kind,season,blend,busy,glint,band,rand,day,light,glow,top,mid,haze,far,near,x,y,R,lamp,grad,bloom,disc,snow:['snow','mixed'].includes(weather?.kind)})
   }else{
   c.fillStyle=grad(line,H,[[0,mix(haze,mid,.18)],[.48,far],[1,near]]);c.fillRect(0,line,w,H-line)
   // Split rock faces share the ridge contours, not a drifting noise texture.
@@ -130,12 +185,12 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
   if(variant===2){peak(.55,.255,.33)}
   ridge(0,line-.045*H,.31*H,mix(haze,far,.61),true);ridge(1,line+.014*H,.215*H,far,true);ridge(2,line+.053*H,.182*H,near,true)
   // Sun path on water. A little broken colour, broader toward the viewer.
-  c.save();c.translate(x,line);c.scale(1,.40);bloom(0,0,Math.min(w*.35,H*.45),lamp+'85');c.restore()
+  c.save();c.translate(x,line);c.scale(1,.40);bloom(0,0,Math.min(w*.35,H*.45)*band,glint(0x85));c.restore()
   for(let i=0;i<Math.min(960,w*.54);i++){
-    const a=rand(),Y=line+H*.276*a,X=i%3?rand()*w:x+(rand()-.5)*R*(1+a*3)
-    c.fillStyle=Math.abs(X-x)<R*(.7+a*1.1)?lamp+'9a':haze+'47';c.fillRect(X,Y,rand()*(w*.026)+1,.45+rand()*.74)
+    const a=rand(),Y=line+H*.276*a,X=i%3?rand()*w:x+(rand()-.5)*R*band*(1+a*3)
+    c.fillStyle=Math.abs(X-x)<R*band*(.7+a*1.1)?glint(0x9a):haze+'47';c.fillRect(X,Y,rand()*(w*.026)+1,.45+rand()*.74)
   }
-  if(variant===0&&live)live(lakeBoat(w,H,near,ice,lit))
+  if(variant===0&&live)live(lakeBoat(w,H,near,ice,lit,busy))
   else if(variant===0&&w>315){
     const A=w*.659,B=H*.795,s=Math.min(H*.082,w*.071)
     c.save();c.translate(A,B);c.scale(s,s)
@@ -161,6 +216,9 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
     for(let j=0;j<4;j++){c.fillStyle='#14142940';c.fillRect(0,-.52+.16*j,.79,.028)}
     if(variant!==1||!live)for(const X of [.12,.47,.91]){c.fillStyle=lit;c.fillRect(X,-.44,.19,.28);c.fillStyle=near;c.fillRect(X+.084,-.44,.022,.29);c.fillRect(X,-.31,.19,.024)}
     c.fillStyle=near;c.fillRect(-.28,.08,2.5,.086);for(let j=0;j<5;j++)c.fillRect(.48+j*.4,.035,.056,.36)
+    if(variant===1&&busy){
+      c.fillStyle=near;c.fillRect(1.68,-.57,.055,.68);taskLight(c,1.707,-.58,.15)
+    }
     if(variant===1&&live)live(cabinGlow(w,H,near,lit))
     else {bloom(.43,-.3,1.26,'#ffb64175');c.fillStyle=lit+'ab';for(let j=0;j<8;j++)c.fillRect(.53+Math.sin(j)*.23,.21+j*.056,.75-.064*j,.023)}
     c.restore()
@@ -197,34 +255,84 @@ function paintSky(canvas,w,h,{clock,weather,dark,variant,base,landing=true,room=
       c.save();if(side){c.translate(w,0);c.scale(-1,1)}
       const reach=Math.min(w*(side?.29:.39),H*.84),Y=H*(side?.63:.49)
       twig(-2,Y,reach,-H*.28,Math.max(1,H*.014))
-      for(let j=0;j<15;j++){
+      // In other seasons plumSprig supplies its own twigs, leaves and berries.
+      const blossoms=blend?(blend.from==='spring'?1-blend.amount:blend.to==='spring'?blend.amount:0):(!season||season==='off'||season==='spring'?1:0)
+      c.save();c.globalAlpha*=blossoms
+      if(blossoms>0)for(let j=0;j<15;j++){
         const u=(j+1)/16,A=u*reach,B=Y-H*.28*(1.56*u-.56*u*u),dx=reach*(.075+rand()*.13),dy=(j%2?1:-1)*H*(.03+.089*rand())
         twig(A,B,dx,dy,Math.max(.8,H*.005))
         for(let k=0;k<18;k++){
           const a=rand()*6.28,r=rand()*H*.066;disc(A+dx+r*Math.cos(a),B+dy+r*Math.sin(a)*.68,H*(.003+.009*rand()),['#fda7bc','#ffd4d8','#dc7197','#ffe6dc'][k%4])
           if(k%6===0){const X=A+dx+r*Math.cos(a),Y=B+dy+r*Math.sin(a)*.68,s=H*.008;for(let q=0;q<5;q++)disc(X+s*Math.cos(q*1.257),Y+s*Math.sin(q*1.257),s*.77,q%2?'#ffe0d6':'#fff0e1');disc(X,Y,s*.56,'#df875f')}
         }
-      }c.restore()
+      }
+      c.restore()
+      if(!side&&busy)taskLight(c,reach,Y-H*.28,Math.max(3,Math.min(7,H*.01)),true)
+      c.restore()
     }
   }
   }
+  if(season&&season!=='off'){
+    const passes=blend?[[blend.from,1-blend.amount],[blend.to,blend.amount]]:[[season,1]]
+    for(const [print,weight] of passes){
+      if(!(weight>0))continue
+      c.save();c.globalAlpha*=weight
+      try{paintSeason(c,{kind,w,H,day,season:print})}finally{c.restore()}
+    }
+  }
+  if(trace){
+    c.save()
+    try{paintAfterglow(c,{w,H,kind,day},trace)}catch{}finally{c.restore()}
+  }
   c.fillStyle=grad(0,H,[[0,base+'00'],[.67,base+'00'],[.89,base+(landing?'17':'37')],[1,landing?base+'64':base]]);c.fillRect(0,0,w,H+1)
+  if(mark&&(mark.snow>0||mark.wet>0||mark.leaves>0)){
+    c.save()
+    try{paintKeepsake(c,{kind,w,H,day,season},mark)}finally{c.restore()}
+  }
   if(!showcase){
     if(landing){
       // Keep the art continuous to the floor. Protect the greeting in its own box.
       c.fillStyle=base;c.globalAlpha=dark?.14:.16;c.fillRect(0,0,w,H+1);c.globalAlpha=1
-    }else{c.fillStyle=base;c.globalAlpha=dark?.72:.74;c.fillRect(0,0,w,H+1);c.globalAlpha=1}
-    if(!landing){disc(x,y,R*.64,day?(dark?'#ffda7f93':'#ab5700a6'):(dark?'#fcf3cf96':'#3d517aaa'));disc(x-R*.14,y-R*.1,R*.36,lamp+'66')}
+    }
+    if(!landing&&day){disc(x,y,R*.64,dark?'#ffda7f93':'#ab5700a6');disc(x-R*.14,y-R*.1,R*.36,lamp+'66')}
   }
   c.restore()
-  if(weather?.dust){const col=weather.dust>1?'#e5b057':'#dbb967';c.fillStyle=grad(0,h,[[0,col+'36'],[.5,col+'0d'],[1,col+'25']]);c.fillRect(0,0,w,h)}
+  if(weather?.dust)paintHaze(c,w,H,weather.dust,light)
+  if(helpers)helperLights(c,w,H,kind,helpers,day)
   return H
 }
-function airVeil(c,w,h,t,level){
-  if(!level)return
-  c.save();c.fillStyle='#dca64c';c.globalAlpha=level===2?.046:.025;c.fillRect(0,0,w,h)
-  for(let i=0;i<Math.min(104,w/10);i++){
-    const x=(i*217.57+t*(5+i%7))%(w+50)-25,y=h*((i*.618)%1)+8*Math.sin(i+t*.29)
-    c.globalAlpha=.065+(i%6)*.027;c.beginPath();c.arc(x,y,.52+(i%4)*.39,0,Math.PI*2);c.fill()
-  }c.restore()
+// The horizon loses contrast first. Cache the banks of ochre haze in the sky,
+// not in the foreground animation; reduced motion still shows the concentration.
+function paintHaze(c,w,h,level,light){
+  const depth=[0,.11,.22,.36,.51,.66,.81][level]
+  if(!depth)return
+  const warm=level/6, sand=mix(mix('#ad8d64','#d28336',warm),mix('#f6e4b4','#e4a443',warm),light)
+  const glow=mix(sand,'#ffe2a3',.22+.22*light)
+  c.save();c.globalAlpha=depth
+  const sky=c.createLinearGradient(0,0,0,h)
+  for(const [y,col] of [[0,sand+'99'],[.36,sand+'bb'],[.66,glow+'fe'],[.77,sand+'df'],[.93,sand+'66'],[1,sand+'00']])sky.addColorStop(y,col)
+  c.fillStyle=sky;c.fillRect(0,0,w,h)
+  c.scale(w,h*.16)
+  for(const [x,y,r] of [[.07,3.7,.72],[.69,4.2,.83],[.97,2.65,.58],[.35,3.05,.46]]){
+    const bank=c.createRadialGradient(x,y,0,x,y,r)
+    bank.addColorStop(0,glow+'83');bank.addColorStop(1,glow+'00')
+    c.fillStyle=bank;c.fillRect(x-r,y-r,2*r,2*r)
+  }
+  c.restore()
+}
+function airVeil(c,w,h,t,level,strength=1,tiles,obscured=null){
+  if(level<2||!level)return
+  c.save()
+  if(tiles){c.beginPath();for(const r of tiles)c.rect(r.left,r.top,r.width,r.height);c.clip()}
+  const density=level/6,count=Math.min(220,Math.ceil(Math.min(1.3,w*h/900000)*density*175))
+  for(let i=0;i<count;i++){
+    const parallax=.4+(i*37%31)/31
+    const x=(i*217.57+t*(7+17*density)*parallax)%(w+60)-30
+    const y=h*((i*.61803399)%1)+(4+density*12)*Math.sin(i+t*.37*parallax)
+    if(obscured?.(x,y,6))continue
+    c.fillStyle=i%3?'#ffe3a1':'#a36122'
+    c.globalAlpha=Math.min(.48,(.08+.19*density)*strength*parallax)
+    c.beginPath();c.ellipse(x,y,parallax*(1+2*density),parallax*(.55+density),-.14,0,Math.PI*2);c.fill()
+  }
+  c.restore()
 }

@@ -1,5 +1,5 @@
 // Three original prints. Absolute CSS coordinates; the scheduler clips to each rectangle.
-function lakeBoat(w,H,near,ice,lit){
+function lakeBoat(w,H,near,ice,lit,busy=false){
   const size=Math.min(H*.082,w*.071),lo=.34,hi=.742,limit=(x,l,r)=>Math.max(l,Math.min(r,x))
   return {x:lo*w-size*1.1,y:H*.74-size*1.14,w:(hi-lo)*w+2*size,h:H*.1+size*1.96,
     init:()=>({u:.659,v:.795,dir:-1,last:0,held:false}),interval:s=>s.held?0:120,
@@ -17,6 +17,7 @@ function lakeBoat(w,H,near,ice,lit){
         c.rotate(Math.sin(t*.0016)*.032)
         cut(near,-.53,-.09,.48,-.09,.3,0,-.34,0);cut(ice,-.035,-1,-.035,-.127,-.437,-.127);cut(lit,.018,-.8,.332,-.127,.018,-.127)
         cut('#d45543',-.036,-1.05,.175,-.96+.026*Math.sin(t*.007),-.036,-.93)
+        if(busy)taskLight(c,-.023,-.87,.096)
         c.fillStyle='#fbdb93';c.fillRect(-.39,-.08,.77,.018);c.restore()
       }
       c.fillStyle=ice+'b5';for(let i=0;i<4;i++)c.fillRect(-.46+Math.sin(i+t*.002)*.14,.026+i*.064,.9-i*.12,.014)

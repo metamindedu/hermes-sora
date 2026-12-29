@@ -33,8 +33,8 @@ function landscape(o){
     rect(0,base,w,H-base,grad(base,H,[[0,mix(mid,haze,.52)],[.34,far],[1,ink]]))
     const count=Math.min(212,Math.ceil(w*.35))
     for(let i=0;i<count;i++){
-      const v=rand(),a=i%4===0?x+(rand()-.5)*R*(1+3*v):w*rand(),sz=rand(),th=rand()
-      rect(a,base+v*(H-base),.75+S*.047*sz*(.45+v),.45+th*.87,Math.abs(a-x)<R*(.56+v)?lamp+'86':i%3?haze+'54':near+'36')
+      const v=rand(),a=i%4===0?x+(rand()-.5)*R*o.band*(1+3*v):w*rand(),sz=rand(),th=rand()
+      rect(a,base+v*(H-base),.75+S*.047*sz*(.45+v),.45+th*.87,Math.abs(a-x)<R*o.band*(.56+v)?o.glint(0x86):i%3?haze+'54':near+'36')
     }
   }
   // Broken horizontal paper slips rather than a second copy of the shoreline.
@@ -98,6 +98,7 @@ function landscape(o){
         rect(xx,yy,d,Math.max(.9,T*.008),snow?frost:edge);base=yy
       }
     }
+    if(o.busy&&chrysler)taskLight(c,X,Y-T*.50,Math.max(2.7,B*.083))
     const windows=o.live&&!chrysler?[]:null
     for(let i=0;i<5;i++){
       const xx=X+B*(i-2)*.133,yy=Y-T*(i%2?.57:.64)
@@ -152,6 +153,10 @@ function landscape(o){
       rect(X-d*2.65,base-d*.26,d*5.3,d*.82,ink)
       if(!day)disc(X,tower-d*.35,Math.max(.91,d*.44),'#ffac93')
     }
+    if(o.busy){
+      taskLight(c,b,base,Math.max(2.5,d))
+      for(let j=1;j<=8;j++)rect(b-d*(1+sin(j)),base+d*(1+j*1.25),d*(3-j*.21),1.4,j<4?'#ffdb85cf':'#ffc25a88')
+    }
     for(const [l,r,side] of [[a-span,a,-1],[a,b,0],[b,b+span,1]]){
       const pts=[];for(let j=0;j<=30;j++){
         const u=j/30,X=l+(r-l)*u,v=side<0?1-u:u
@@ -203,6 +208,7 @@ function landscape(o){
       oval(X,yy,d,a*1.02,ink);rect(X-d*.88,yy-a*.58,d*1.76,Math.max(1,a*.61),j===1?(day?'#f6ad83':'#ff8e76'):lit)
       for(let k=-2;k<=2;k++)rect(X+d*k*.285,yy-a*.5,Math.max(.48,a*.15),a*.45,wall)
     }
+    if(o.busy)taskLight(c,X,b-t*.043,Math.max(2.5,a))
     disc(X,Y-t,Math.max(1,a*.38),o.live?ink:'#ff8e6f');if(!day)bloom(X,b-a,a*6,'#ffb27a5c')
     if(o.live){
       const tip=Y-t,r=Math.max(10,a*4.3),bottom=b+a*1.5
@@ -380,6 +386,7 @@ function landscape(o){
         rect(xx-B*.018,yy-B*.03,B*.139,B*.196,wall);rect(xx,yy,B*.104,B*.142,cottage?ink:day?'#6e818a':lit)
         rect(xx+B*.047,yy,B*.016,B*.142,wall);rect(xx-B*.017,yy+B*.15,B*.138,Math.max(.63,B*.027),rake)
       }
+      if(o.busy&&a===.813)taskLight(c,X+B*.144,Y-B*.244,Math.max(2.5,B*.075))
       if(cottage){
         const radius=Math.max(10,B*.62),cy=Y-B*.25
         switchLight(X-radius,cy-radius,2*radius,2*radius,150,
@@ -449,6 +456,7 @@ function landscape(o){
       shape(mix(red,ink,.32),[[X+d*.22,b],[X+d*.22,b-B*.157],[X+d*.90,b-B*.157],[X+d,b]])
     }
     rect(X-B*.05,Y-B*.106,B*.068,B*.11,ink);rect(X-B*.05,Y-B*.349,B*.05,B*.081,rock)
+    if(o.busy)taskLight(c,X-B*.025,Y-B*.309,Math.max(2.3,B*.035))
     rect(X-B*.159,Y-B*.774,B*.318,B*.044,ink);rect(X-B*.096,Y-B*.932,B*.192,B*.153,o.live?shade:day?stone('#b7c7bc'):lit)
     for(let j=-1;j<=1;j++)rect(X+B*.086*j-.5,Y-B*.931,Math.max(.92,B*.012),B*.15,ink)
     stroke(snow?frost:rock,[[X-B*.153,Y-B*.818],[X+B*.153,Y-B*.818]],Math.max(.65,B*.012))
@@ -565,6 +573,7 @@ function landscape(o){
       rect(xx,yy,rand()*B*.105+1,.57+rand()*.69,j%3?haze+'71':ink+'49')
     }
     hall(false)
+    if(o.busy)taskLight(c,X-B*.36,Y-B*.187,Math.max(2.5,B*.012))
     for(const a of [.048,.95]){tree(w*a,H*.816,H*.34,tone('#6e535c','#372e45'));tree(w*(a+(a<.5?.078:-.061)),H*.846,H*.183,near)}
     for(let j=0;j<17;j++){
       const u=rand()*.244,xx=w*(j%2?u:1-u),yy=H*(.881+rand()*.087),d=S*(.014+rand()*.032)

@@ -33,10 +33,32 @@ function livingPrint(sky,preview=false,group=null){
   }
   const options={passive:true,capture:true}
   // Only snow recovery and a user-triggered petal burst use the response clock.
-  let response=0
+  let response=0,rate=1,power=null,unsubscribe=null
   const delta=()=>start===null?0:performance.now()-start
-  const ambient=()=>elapsed+(env?.animate===false?0:delta())
+  const ambient=()=>elapsed+(env?.animate===false?0:delta()*rate)
   const now=()=>env?.kind==='fuji'||env?.kind==='plum'?response+delta():ambient()
+  // Idle freezes the bitmap and both clocks, not the direct gesture bindings.
+  // Only automatic motion is slowed; user-triggered responses keep real time.
+  function schedule(){
+    if(power?.disposed)return sleep()
+    if(timer!==null)window.clearTimeout(timer)
+    timer=null
+    const delay=awake&&part&&c&&(env.animate!==false||state?.marks?.length||state?.burst)&&part.interval(state)
+    const wanted=delay>0&&env.animate!==false?env.power??null:null
+    if(power!==wanted){unsubscribe?.();power=wanted;unsubscribe=power?.subscribe(schedule)}
+    const speed=power?.still?0:power?.slow?1/3:1
+    if(rate!==speed){
+      elapsed=ambient();response+=delta();rate=speed;start=awake&&rate?performance.now():null
+    }
+    if(delay>0&&rate){
+      const period=Math.max(96,delay)*(state?.marks?.length||state?.burst?1:1/rate)
+      const due=performance.now()+period
+      timer=window.setTimeout(()=>{
+        timer=null
+        draw();power?.sample(performance.now()-due)
+      },period)
+    }
+  }
   function clearJobs(){
     if(timer!==null)window.clearTimeout(timer)
     if(raf!==null)window.cancelAnimationFrame(raf)
@@ -45,17 +67,16 @@ function livingPrint(sky,preview=false,group=null){
   }
   function draw(){
     clearJobs()
-    if(!part||!c||dead)return
+    if(!part||!c||dead)return schedule()
     if(awake&&(!connected()||document.hidden||media.matches||!document.hasFocus())){sleep();return}
     lastPaint=performance.now()
     c.save()
     try{
       c.clearRect(0,0,box.w,box.h);c.translate(-box.x,-box.y)
       c.lineJoin=c.lineCap='round';part.paint(c,state,now(),ambient())
-    }catch{layer.style.display='none';part=null;project();return}finally{c.restore()}
+    }catch{layer.style.display='none';part=null;project();schedule();return}finally{c.restore()}
     project()
-    const delay=awake&&(env.animate!==false||state?.marks?.length||state?.burst)&&part.interval(state)
-    if(delay>0)timer=window.setTimeout(draw,Math.max(96,delay))
+    schedule()
   }
   // Coalesce pointer samples, not the final position. One local paint per 42ms at most.
   function dirty(){
@@ -125,10 +146,11 @@ function livingPrint(sky,preview=false,group=null){
   }
   function sleep(){
     awake=false;clearEcho();release();bind(false);clearJobs();brush.stop()
-    elapsed=ambient();response+=delta();start=null
+    elapsed=ambient();response+=delta();start=null;rate=1
+    unsubscribe?.();unsubscribe=power=null
   }
   function sync(){
-    if(dead||!env?.enabled||media.matches||document.hidden||!document.hasFocus()||!connected()){sleep();return}
+    if(dead||!env?.enabled||env.paused||env.power?.disposed||media.matches||document.hidden||!document.hasFocus()||!connected()){sleep();return}
     bind(env.interact!==false)
     if(!awake){awake=true;start=performance.now();draw()}
   }
@@ -137,8 +159,8 @@ function livingPrint(sky,preview=false,group=null){
     const reset=changed||env?.interact!==o.interact||env?.animate!==o.animate||env?.empty!==o.empty||env?.w!==o.w||env?.height!==o.height||env?.H!==o.H
     if(reset||next!==part||env?.echo!==o.echo||!o.enabled)clearEcho()
     if(reset){release();brush.stop()}
-    if(changed){response=elapsed=0;start=awake?performance.now():null;state=null}
-    if(env?.animate!==o.animate&&env)sleep()
+    if(changed){response=elapsed=0;start=awake&&rate?performance.now():null;state=null}
+    if(env&&(env.animate!==o.animate||env.power!==o.power||!o.enabled||o.paused))sleep()
     env=o;if(!group)brush.update({...o,enabled:o.enabled&&o.interact!==false})
     if(next!==part){
       clearJobs();part=next;c=null;box=null;layer.style.display='none'
@@ -148,10 +170,11 @@ function livingPrint(sky,preview=false,group=null){
         const w=Math.min(o.w,Math.ceil(part.x+part.w))-x,h=Math.min(o.H,Math.ceil(part.y+part.h))-y
         if(w>0&&h>0){
           box={x,y,w,h};layer.dataset.soraLive=o.kind
-          Object.assign(layer.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',display:'block',opacity:preview?'1':o.empty?'.86':'.29'})
-          c=fitCanvas(layer,w,h,144000);draw()
+          Object.assign(layer.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',display:'block',opacity:preview?'1':'.86'})
+          c=fitCanvas(layer,w,h,144000)
         }
       }
+      draw()
     }
     sync()
   }

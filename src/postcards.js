@@ -2,6 +2,10 @@
 function drawPostcard(o){
   const {c,w,H,kind,rand,day,light,glow,mid,haze,far,near,x,R,lamp,grad,disc,snow,live}=o
   if(w<1||H<1||!['paris','fuji','mill'].includes(kind))return
+  const season=o.season,transition=o.blend
+  const bloom=transition?(transition.from==='spring'?1-transition.amount:transition.to==='spring'?transition.amount:0):
+    (!season||season==='off'||season==='spring'?1:0)
+  const flowering=bloom>0
   const wet=.669*H, unit=Math.min(H,w), winter=snow>0
   const tone=(d,n)=>mix(n,d,minmax(light*.88+glow*.25))
   const lit=tone('#fff0b5','#ffd28e'), frost=tone('#fff2e0','#b5c7d8')
@@ -72,7 +76,7 @@ function drawPostcard(o){
     for(const [yy,r] of [[.22,.15],[.43,.09],[.64,.046]])box(day?iron+'40':lit+'8a',-r,yy,2*r,.017)
     c.restore()
     flecks(X,quay,T*.42,T*.47,haze+'77',20)
-    ripples(quay,[[x,R*1.9,lamp+'4a'],[X,T*.40,rail+'55'],[w*.75,T*.48,lit+'44']])
+    ripples(quay,[[x,R*1.9*o.band,o.glint(0x4a)],[X,T*.40,rail+'55'],[w*.75,T*.48,lit+'44']])
 
     // Distant lantern dome and low wings, softened by the haze behind the mansards.
     const skyline=mix(far,haze,.42), dome=mix(slate,haze,.37)
@@ -277,6 +281,7 @@ function drawPostcard(o){
       if(j%7===0){
         lines(iron,Math.max(.75,deck*.05),xx,yy,xx,yy-deck*.64)
         disc(xx,yy-deck*.64,Math.max(.95,deck*.087),lit)
+        if(o.busy&&j===14)taskLight(c,xx,yy-deck*.64,Math.max(2.6,deck*.117))
       }
     }
     // A low river launch and its wake, then a much nearer embankment railing.
@@ -413,7 +418,7 @@ function drawPostcard(o){
     })
     silhouette(coast,()=>{c.moveTo(0,wet-H*.025);c.bezierCurveTo(w*.13,wet-H*.028,w*.18,wet,w*.312,wet+H*.003);c.quadraticCurveTo(w*.12,wet+H*.013,0,wet+H*.019)})
     flecks(fx,wet,F*1.28,F*.51,ice+'63',18)
-    ripples(wet,[[x,R*2.1,lamp+'49'],[fx,F*.82,ice+'41'],[w*.78,F*.29,'#ffc9954e']])
+    ripples(wet,[[x,R*2.1*o.band,o.glint(0x49)],[fx,F*.82,ice+'41'],[w*.78,F*.29,'#ffc9954e']])
 
     const A=Math.min(H*.269,w*.293), px=w*.791, py=wet+.008*H
     const lacquer=tone('#bd5646','#913f48'), lacquerEdge=tone('#ec946c','#d27965')
@@ -464,6 +469,7 @@ function drawPostcard(o){
         box(i%2?lacquerEdge:lacquer,edge-.008,yy+.030,.016,j?.063:.089)
         if(i<4)box(day?mix(lit,recess,.42):lit,edge+a*.154,yy+.057,a*.15,.025)
       }
+      if(o.busy&&!j)taskLight(c,-a*.27,yy+.069,.032)
       const balcony=j?.098:.122
       box(recess,-a*1.16,yy+balcony,a*2.32,.012)
       box(lacquerEdge,-a*1.18,yy+balcony-.015,a*2.36,.007)
@@ -508,6 +514,8 @@ function drawPostcard(o){
     silhouette(bark,()=>{c.moveTo(-.057,.195);c.bezierCurveTo(.175,.174,.337,.275,.614,.136);c.bezierCurveTo(.477,.285,.276,.262,.152,.260);c.lineTo(-.079,.307)})
     stroke(bark,.022,()=>{c.moveTo(.326,-.122);c.quadraticCurveTo(.338,-.256,.257,-.374)})
     stroke(bark,.018,()=>{c.moveTo(.671,-.259);c.quadraticCurveTo(.859,-.182,.925,-.237)})
+    if(!flowering){c.restore();return}
+    c.globalAlpha*=bloom
     const blooms=[[.088,.087,.15],[.242,-.075,.13],[.266,-.337,.11],[.438,-.189,.15],[.596,-.243,.15],[.772,-.332,.14],[.930,-.380,.113],[.887,-.228,.105],[.299,.233,.108],[.515,.191,.14]]
     for(const [xx,yy,r] of blooms){
       stroke(bark,.009,()=>{c.moveTo(xx-r*.48,yy+.036);c.lineTo(xx,yy);c.lineTo(xx+r*.78,yy-r*.31);c.moveTo(xx,yy);c.lineTo(xx+r*.32,yy+r*.42)})
@@ -557,7 +565,7 @@ function drawPostcard(o){
       const inc=(b-a)/12
       for(let j=1;j<=12;j++){const t=a+inc*j;c.lineTo(banks(t)[s],at(t))}
     }
-    ripples(horizon,[[x,R*1.7,lamp+'42'],[w*.79,unit*.25,haze+'47']])
+    ripples(horizon,[[x,R*1.7*o.band,o.glint(0x42)],[w*.79,unit*.25,haze+'47']])
     // Reed shadows cling to the inside bends of the canal.
     for(let side=0;side<2;side++){
       const sign=side?-1:1
@@ -574,13 +582,19 @@ function drawPostcard(o){
       c.save();c.beginPath();bank();c.closePath();c.clip()
       box(grad(horizon,H,[[0,mix(grass,haze,.23)],[.30,grass],[1,green]]),0,horizon,w,H-horizon)
       // Cut strips are staggered in depth, with tracks exposing wet soil between colours.
-      const palettes=[tone('#b65364','#80475f'),tone('#e3a67b','#aa746d'),tone('#b779a0','#88658f'),tone('#d5807e','#9d5873'),tone('#77688b','#645b86'),tone('#bb637e','#985873')]
+      const paletteOf=season=>season==='summer'?[grass,green,tone('#95a951','#748857')]:
+        season==='autumn'?[tone('#be894c','#90603f'),tone('#d5ad59','#a2784d'),dike]:
+        season==='winter'?[mix(dike,frost,.46),mix(dikeDark,frost,.29),mix(grass,frost,.43)]:
+        [tone('#b65364','#80475f'),tone('#e3a67b','#aa746d'),tone('#b779a0','#88658f'),tone('#d5807e','#9d5873'),tone('#77688b','#645b86'),tone('#bb637e','#985873')]
+      const palettes=paletteOf(season)
+      const start=transition&&paletteOf(transition.from),end=transition&&paletteOf(transition.to)
+      const fieldColor=n=>transition?mix(start[n%start.length],end[n%end.length],transition.amount):palettes[n%palettes.length]
       const dirt=tone('#a28b7d','#615a70')
       const beds=[0,.042,.093,.163,.243,.35,.48,.635,.813,1.032]
       for(let i=0;i<beds.length-1;i++){
         const lo=beds[i], hi=beds[i+1], Dy=hi-lo
         const yy=at(lo), ny=at(hi), yaw=(s?-.012:.013)*H*(.4+lo)
-        const col=palettes[(i+(s?2:0))%palettes.length], edgeCol=mix(col,paper,.40)
+        const col=fieldColor(i+(s?2:0)), edgeCol=mix(col,paper,.40)
         shape(dirt,0,yy,w,yy+yaw,w,ny+yaw,0,ny)
         const y1=yy+(ny-yy)*.11, y2=ny-(ny-yy)*.19
         shape(col,0,y1,w,y1+yaw,w,y2+yaw,0,y2)
@@ -597,10 +611,12 @@ function drawPostcard(o){
             }
           })
         }
+        c.save();c.globalAlpha*=bloom
         for(let j=0;j<n;j++){
           const frac=(j+rand())/n, a=frac*w, b=at(lo+Dy*(.25+rand()*.26))+yaw*frac
           const fwid=unit*(.002+rand()*.006)*(.6+lo*1.26)
           if(s===0?a>banks(lo)[0]+w*.023:a<banks(lo)[1]-w*.023)continue
+          if(!flowering)continue
           const bud=j%3?edgeCol:mix(col,lit,.55)
           if(lo<.2||fwid<1.6)shape(bud,a-fwid,b,a+fwid*.65,b-fwid*.20,a+fwid,b+fwid*.43,a-fwid*.55,b+fwid*.52)
           else{
@@ -608,6 +624,7 @@ function drawPostcard(o){
             shape(bud,a-r,b-r*.74,a-r*.37,b-r*.32,a,b-r*.9,a+r*.45,b-r*.27,a+r,b-r*.6,a+r*.68,b+r*.52,a,b+r*.88,a-r*.7,b+r*.47)
           }
         }
+        c.restore()
       }
       // Dirt wheel tracks pull the foreground back towards the dike.
       const center=s?.91:.31
@@ -738,6 +755,7 @@ function drawPostcard(o){
       dot(0,0,.058,deep);dot(0,0,.039,trim);dot(0,0,.020,weave)
       c.restore()
     }
+    if(o.busy)taskLight(c,0,-.534,.043)
     if(!live){c.translate(-.013,-.809);sails(c,-.50)}
     c.restore()
     if(live){
@@ -767,6 +785,8 @@ function drawPostcard(o){
       })
     }
 
+    if(!flowering)return
+    c.globalAlpha*=bloom
     // Larger tulips in front of the field strips, in two clusters beside the tracks.
     const stalk=mix(green,near,.54), leaf=mix(grass,dike,.37)
     const tulips=[tone('#ba425c','#983658'),tone('#e68e54','#c57565'),tone('#de6882','#a1537d')]

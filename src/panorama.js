@@ -3,7 +3,10 @@ const SPLIT_KEY='split-background-v1'
 function splitOptions(value){
   const pin=value?.pin
   return {mode:value?.mode==='tile'?'tile':'wide',pin:Number.isInteger(pin)&&pin>=0&&pin<SCENES.length?pin:-1,
-    animate:value?.animate!==false,interact:value?.interact!==false,echo:value?.echo!==false}
+    readingFocus:value?.readingFocus===true&&Object.hasOwn(value,'readingFocus'),
+    animate:value?.animate!==false,interact:value?.interact!==false,echo:value?.echo!==false,stories:value?.stories!==false,mementos:value?.mementos!==false,traces:value?.traces!==false,helpers:value?.helpers!==false,
+    season:['spring','summer','autumn','winter','off'].includes(value?.season)?value.season:'auto',
+    keepsakes:value?.keepsakes!==false,weatherStories:value?.weatherStories!==false,festivals:value?.festivals!==false,rare:value?.rare!==false}
 }
 function panoramaLayout(entries){
   const left=Math.min(...entries.map(e=>e.r.left)),top=Math.min(...entries.map(e=>e.r.top))
@@ -14,7 +17,10 @@ function panoramaCrop(v,b){
   const x=Math.max(v.x,b.x),y=Math.max(v.y,b.y),w=Math.min(v.x+v.w,b.x+b.w)-x,h=Math.min(v.y+v.h,b.y+b.h)-y
   return w>0&&h>0?{x,y,w,h}:null
 }
-function windowPrints(){
+function taskSignal(tile,mode,claimed,paused){
+  return !paused&&!claimed&&tile.busy===true&&(mode==='tile'||tile.focused===true)
+}
+function windowPrints(stories){
   const tiles=new Set()
   let shared=null,frame=null,disposed=false
   function reset(t){
@@ -36,7 +42,7 @@ function windowPrints(){
       t.last=key;sky.dataset.ready='1'
     }
     const box={...t.box,bottom:t.landing?t.box.top+Math.min(195,height*.29):height}
-    t.local.update({...a.env,enabled:!!(t.horizon&&a.env.enabled&&t.focused&&!a.claimed&&w>=236&&height>=210),w,height,H:t.horizon,empty:a.empty,box},t.part)
+    t.local.update({...a.env,animate:a.env.animate&&!t.quietReading,enabled:!!(t.horizon&&a.env.enabled&&t.focused&&!a.claimed&&w>=236&&height>=210),w,height,H:t.horizon,empty:a.empty,box},t.part)
   }
   function setup(){
     const source=document.createElement('canvas'),group={source,views:[],key:null,part:null}
@@ -54,7 +60,7 @@ function windowPrints(){
         }
         const k=[v.x,v.y,v.w,v.h,cut.x,cut.y,cut.w,cut.h,t.art.empty,layer.width,layer.height].join('|')
         if(t[cache]!==k){
-          Object.assign(dest.style,{left:(cut.x-v.x)*100/v.w+'%',top:(cut.y-v.y)*100/v.h+'%',width:cut.w*100/v.w+'%',height:cut.h*100/v.h+'%',opacity:t.art.empty?'.86':'.29'})
+          Object.assign(dest.style,{left:(cut.x-v.x)*100/v.w+'%',top:(cut.y-v.y)*100/v.h+'%',width:cut.w*100/v.w+'%',height:cut.h*100/v.h+'%',opacity:'.86'})
           const width=Math.max(1,Math.round(cut.w*layer.width/box.w)),height=Math.max(1,Math.round(cut.h*layer.height/box.h))
           if(dest.width!==width)dest.width=width
           if(dest.height!==height)dest.height=height
@@ -116,7 +122,6 @@ function windowPrints(){
         const ctx=fitCanvas(sky,v.w,v.h,Math.ceil(source.width*source.height*v.w*v.h/(w*h)))
         if(!ctx)throw Error('crop unavailable')
         ctx.drawImage(source,v.x*source.width/w,v.y*source.height/h,v.w*source.width/w,v.h*source.height/h,0,0,v.w,v.h)
-        if(!empty){ctx.fillStyle=a.options.base;ctx.globalAlpha=.67;ctx.fillRect(0,0,v.w,v.h);ctx.globalAlpha=1}
         sky.dataset.soraLayout='wide';sky.dataset.ready='1';t.last=cropKey;changed=true
       }
       if(!t.mark)t.mark=soraBrush(sky)
@@ -125,8 +130,18 @@ function windowPrints(){
       t.mark.update({...a.env,w:width,H:height,empty,box,enabled:enabled&&a.env.interact&&!t.art.claimed,
         project:(x,y)=>[(v.x+x*v.w/width)/w,(v.y+y*v.h/height)/h]})
     }
-    g.live.update({...a.env,enabled,w,height:h,H:g.H,empty:true},g.part)
+    // One landmark clock spans all visible crops, even when the leader is empty.
+    const animate=a.env.animate&&!views.some(v=>v.t.quietReading)
+    g.live.update({...a.env,animate,enabled,w,height:h,H:g.H,empty:true},g.part)
     if(changed)g.live.project()
+    storyView(leader,views,w,h,g.H)
+  }
+  function storyView(t,views,w,height,H){
+    const a=t?.art,e=a?.env
+    if(!H||!t.focused||!e?.enabled||!e.animate||!e.stories||w<236||height<210||views.some(v=>v.t.quietReading||v.t.scrolledUp||v.t.art.claimed))return stories.update(null)
+    const wx=a.options.weather
+    stories.update({kind:e.kind,day:e.day,keepsakes:e.keepsakes,wind:wx?.wind,weatherStories:e.weatherStories,observed:e.observed,season:e.season,mementos:e.mementos,festivals:e.festivals,rare:e.rare,
+      storm:!!wx&&wx.kind!=='none',clear:!wx||(wx.cloud<45&&wx.dust<3),revision:e.revision,owner:t,w,height,H,views})
   }
   function flush(){
     frame=null;if(disposed)return
@@ -142,13 +157,16 @@ function windowPrints(){
       try{wide(entries,leader);return}catch{close()}
     }
     close()
-    for(const {t} of entries)try{single(t)}catch{reset(t);t.sky.width=1}
+    for(const {t} of entries)try{single(t)}catch{reset(t);t.sky.width=1;t.horizon=0}
+    if(!leader)return stories.update(null)
+    const w=leader.bounds.clientWidth,h=leader.bounds.clientHeight
+    storyView(leader,[{t:leader,x:0,y:0,w,h}],w,h,leader.horizon)
   }
   function stage(){if(!disposed&&!document.hidden&&frame===null)frame=window.requestAnimationFrame(flush)}
   function cancel(){if(frame!==null)window.cancelAnimationFrame(frame);frame=null}
   return {stage,mount(t){tiles.add(t);return ()=>{
     if(shared)shared.views=shared.views.filter(v=>v.t!==t)
-    tiles.delete(t);reset(t);t.art=null
+    stories.update(null);tiles.delete(t);reset(t);t.art=null
     if(tiles.size)stage();else{cancel();close()}
-  }},dispose(){disposed=true;cancel();close();for(const t of tiles)reset(t);tiles.clear()}}
+  }},dispose(){disposed=true;stories.dispose();cancel();close();for(const t of tiles)reset(t);tiles.clear()}}
 }
