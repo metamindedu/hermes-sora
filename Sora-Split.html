@@ -4111,6 +4111,7 @@ function createPrecip() {
     const wind = finite(env.wind) ? clamp(env.wind, -40, 40) : 0;
     const dark = Boolean(env.dark), palette = dark ? palettes.dark : palettes.light;
     layout(width, height, Array.isArray(env.ledges) ? env.ledges : []);
+    if (finite(env.floorLimit)) floor.limit = clamp(env.floorLimit, 1, floor.limit);
     if (dt > 0) update(dt, env.kind, intensity, wind);
     const alpha = ctx.globalAlpha * strength;
     ctx.save();

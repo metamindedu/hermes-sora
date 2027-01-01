@@ -25,11 +25,11 @@ function watchBlank(t,surface){
   return ()=>{rows.disconnect();resize.disconnect();owner.disconnect();t.inspect=null;rail=null}
 }
 function createWindowScene(){
-  let layer=null,anim=null,serial=0,dead=false,blocked=false,checked=-Infinity
+  let layer=null,anim=null,serial=0,dead=false,blocked=false,checked=-Infinity,weatherKind='none'
   const tiles=new Map()
   function geometry(){
     const ledges=[],reading=[],dustTiles=[],now=performance.now()
-    if(now-checked>160){checked=now;blocked=!!document.querySelector('[aria-modal="true"],[role="menu"][data-state="open"],[role="dialog"][data-state="open"],[data-radix-popper-content-wrapper]')}
+    if(now-checked>160){checked=now;blocked=!!document.querySelector('[aria-modal="true"],[role="menu"][data-state="open"],[role="dialog"][data-state="open"],[data-radix-popper-content-wrapper]:not(:has([role="tooltip"],[data-slot="tooltip-content"],[data-radix-tooltip-content]))')}
     for(const [id,t] of tiles){
       const b=t.box, r=t.el.getBoundingClientRect()
       if(!r.width||!r.height||!b||!t.el.isConnected)continue
@@ -37,7 +37,7 @@ function createWindowScene(){
       const x=r.left+k*b.left,y=r.top+j*b.top,width=b.width*k
       if(Number.isFinite(x+y+width)&&width>60&&y>0&&y<=window.innerHeight&&x+width>0&&x<window.innerWidth){
         const edge={id,x:x+8,y:y-1,width:width-16}
-        ledges.push(edge);reading.push(t.reader.measure(t,r,edge));dustTiles.push(r)
+        ledges.push(edge);reading.push(t.reader.measure(t,r,edge,weatherKind));dustTiles.push(r)
       }else t.reader.hide()
     }
     return {width:window.innerWidth,height:window.innerHeight,ledges,reading,dustTiles,blocked:blocked||!ledges.length}
@@ -53,7 +53,10 @@ function createWindowScene(){
       document.body.appendChild(layer)
       try{anim=motion(layer,geometry,()=>{for(const t of tiles.values())t.reader.hide()})}catch{return release()}
     }
-    anim.update(t.fx)
+    // Keep the window bank inside the status bar's bottom padding, including
+    // its one-pixel base. Composer banks and standalone previews stay full size.
+    weatherKind=t.fx.kind
+    anim.update({...t.fx,floorLimit:5})
   }
   return {mount(t){const id='ledge-'+(++serial);tiles.set(id,t);return ()=>{tiles.delete(id);stage()}},stage,dispose(){dead=true;tiles.clear();release()}}
 }

@@ -3948,6 +3948,7 @@ function createPrecip() {
     const wind = finite(env.wind) ? clamp(env.wind, -40, 40) : 0;
     const dark = Boolean(env.dark), palette = dark ? palettes.dark : palettes.light;
     layout(width, height, Array.isArray(env.ledges) ? env.ledges : []);
+    if (finite(env.floorLimit)) floor.limit = clamp(env.floorLimit, 1, floor.limit);
     if (dt > 0) update(dt, env.kind, intensity, wind);
     const alpha = ctx.globalAlpha * strength;
     ctx.save();
@@ -6912,6 +6913,10 @@ const readingCSS=`
   background-color:color-mix(in srgb,var(--theme-background-seed,var(--background)) 72%,transparent);
   border-radius:14px;
 }
+/* Let flakes show through gaps, not through text (0.68 × 0.13 < 0.10). */
+[data-chat-surface]:has([data-sora-behind="snow"]) [data-slot="aui_assistant-message-content"] {
+  background-color:color-mix(in srgb,var(--theme-background-seed,var(--background)) 87%,transparent);
+}
 [data-chat-surface]:has([data-sora-tile]) [data-slot="aui_assistant-message-content"]:not(:empty) {
   padding:clamp(10px,2%,14px) clamp(12px,3%,18px);
 }
@@ -6980,9 +6985,12 @@ function readingLayer(surface,bounds){
   let last=-Infinity,shape='',target=null
   const hide=()=>{
     if(behind.style.display!=='none')behind.style.display='none'
+    if(behind.dataset.soraBehind)behind.dataset.soraBehind=''
     last=-Infinity;shape=''
   }
-  function measure(tile,rect,ledge){
+  function measure(tile,rect,ledge,kind){
+    const snow=kind==='snow'||kind==='mixed'
+
     if(!editor?.isConnected||!surface.contains(editor))editor=surface.querySelector('[data-slot="composer-surface"]')
     if(!rail?.isConnected||!bounds.contains(rail))rail=bounds.querySelector('[data-slot="aui_thread-content"]')
     const e=editor?.getBoundingClientRect(), col=tile.landing?null:rail?.getBoundingClientRect()
@@ -6996,7 +7004,7 @@ function readingLayer(surface,bounds){
       if(box.top>ledge.y+2)c.clearRect(ledge.x-8,ledge.y+1,ledge.width+16,box.top-ledge.y)
     }
     const skip=tile.scrolledUp||tile.quietReading
-    const now=performance.now(),key=[left,right,top,bottom,rect.left,rect.width,rect.height,tile.width,tile.height].join('|')
+    const now=performance.now(),key=[snow,left,right,top,bottom,rect.left,rect.width,rect.height,tile.width,tile.height].join('|')
     const changed=key!==shape
     const refresh=hasBody&&!skip&&(changed||now-last>=80||now<last)
     // Full masks still run every frame. Omit only strokes strictly inside an
@@ -7020,6 +7028,8 @@ function readingLayer(surface,bounds){
           target.clearRect(0,0,W,H);target.drawImage(c.canvas,left*sx,top*sy,width*sx,height*sy,0,0,W,H)
           if(changed){
             const style=behind.style
+            style.opacity=snow?'.68':'.10'
+            behind.dataset.soraBehind=snow?'snow':''
             style.left=(left-rect.left)/dx+'px';style.top='0';style.width=width/dx+'px';style.height=height/dy+'px';style.display='block'
           }
           shape=key;last=now
@@ -7880,11 +7890,11 @@ function watchBlank(t,surface){
   return ()=>{rows.disconnect();resize.disconnect();owner.disconnect();t.inspect=null;rail=null}
 }
 function createWindowScene(){
-  let layer=null,anim=null,serial=0,dead=false,blocked=false,checked=-Infinity
+  let layer=null,anim=null,serial=0,dead=false,blocked=false,checked=-Infinity,weatherKind='none'
   const tiles=new Map()
   function geometry(){
     const ledges=[],reading=[],dustTiles=[],now=performance.now()
-    if(now-checked>160){checked=now;blocked=!!document.querySelector('[aria-modal="true"],[role="menu"][data-state="open"],[role="dialog"][data-state="open"],[data-radix-popper-content-wrapper]')}
+    if(now-checked>160){checked=now;blocked=!!document.querySelector('[aria-modal="true"],[role="menu"][data-state="open"],[role="dialog"][data-state="open"],[data-radix-popper-content-wrapper]:not(:has([role="tooltip"],[data-slot="tooltip-content"],[data-radix-tooltip-content]))')}
     for(const [id,t] of tiles){
       const b=t.box, r=t.el.getBoundingClientRect()
       if(!r.width||!r.height||!b||!t.el.isConnected)continue
@@ -7892,7 +7902,7 @@ function createWindowScene(){
       const x=r.left+k*b.left,y=r.top+j*b.top,width=b.width*k
       if(Number.isFinite(x+y+width)&&width>60&&y>0&&y<=window.innerHeight&&x+width>0&&x<window.innerWidth){
         const edge={id,x:x+8,y:y-1,width:width-16}
-        ledges.push(edge);reading.push(t.reader.measure(t,r,edge));dustTiles.push(r)
+        ledges.push(edge);reading.push(t.reader.measure(t,r,edge,weatherKind));dustTiles.push(r)
       }else t.reader.hide()
     }
     return {width:window.innerWidth,height:window.innerHeight,ledges,reading,dustTiles,blocked:blocked||!ledges.length}
@@ -7908,7 +7918,10 @@ function createWindowScene(){
       document.body.appendChild(layer)
       try{anim=motion(layer,geometry,()=>{for(const t of tiles.values())t.reader.hide()})}catch{return release()}
     }
-    anim.update(t.fx)
+    // Keep the window bank inside the status bar's bottom padding, including
+    // its one-pixel base. Composer banks and standalone previews stay full size.
+    weatherKind=t.fx.kind
+    anim.update({...t.fx,floorLimit:5})
   }
   return {mount(t){const id='ledge-'+(++serial);tiles.set(id,t);return ()=>{tiles.delete(id);stage()}},stage,dispose(){dead=true;tiles.clear();release()}}
 }

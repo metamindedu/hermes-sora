@@ -15,6 +15,10 @@ const readingCSS=`
   background-color:color-mix(in srgb,var(--theme-background-seed,var(--background)) 72%,transparent);
   border-radius:14px;
 }
+/* Let flakes show through gaps, not through text (0.68 × 0.13 < 0.10). */
+[data-chat-surface]:has([data-sora-behind="snow"]) [data-slot="aui_assistant-message-content"] {
+  background-color:color-mix(in srgb,var(--theme-background-seed,var(--background)) 87%,transparent);
+}
 [data-chat-surface]:has([data-sora-tile]) [data-slot="aui_assistant-message-content"]:not(:empty) {
   padding:clamp(10px,2%,14px) clamp(12px,3%,18px);
 }
@@ -83,9 +87,12 @@ function readingLayer(surface,bounds){
   let last=-Infinity,shape='',target=null
   const hide=()=>{
     if(behind.style.display!=='none')behind.style.display='none'
+    if(behind.dataset.soraBehind)behind.dataset.soraBehind=''
     last=-Infinity;shape=''
   }
-  function measure(tile,rect,ledge){
+  function measure(tile,rect,ledge,kind){
+    const snow=kind==='snow'||kind==='mixed'
+
     if(!editor?.isConnected||!surface.contains(editor))editor=surface.querySelector('[data-slot="composer-surface"]')
     if(!rail?.isConnected||!bounds.contains(rail))rail=bounds.querySelector('[data-slot="aui_thread-content"]')
     const e=editor?.getBoundingClientRect(), col=tile.landing?null:rail?.getBoundingClientRect()
@@ -99,7 +106,7 @@ function readingLayer(surface,bounds){
       if(box.top>ledge.y+2)c.clearRect(ledge.x-8,ledge.y+1,ledge.width+16,box.top-ledge.y)
     }
     const skip=tile.scrolledUp||tile.quietReading
-    const now=performance.now(),key=[left,right,top,bottom,rect.left,rect.width,rect.height,tile.width,tile.height].join('|')
+    const now=performance.now(),key=[snow,left,right,top,bottom,rect.left,rect.width,rect.height,tile.width,tile.height].join('|')
     const changed=key!==shape
     const refresh=hasBody&&!skip&&(changed||now-last>=80||now<last)
     // Full masks still run every frame. Omit only strokes strictly inside an
@@ -123,6 +130,8 @@ function readingLayer(surface,bounds){
           target.clearRect(0,0,W,H);target.drawImage(c.canvas,left*sx,top*sy,width*sx,height*sy,0,0,W,H)
           if(changed){
             const style=behind.style
+            style.opacity=snow?'.68':'.10'
+            behind.dataset.soraBehind=snow?'snow':''
             style.left=(left-rect.left)/dx+'px';style.top='0';style.width=width/dx+'px';style.height=height/dy+'px';style.display='block'
           }
           shape=key;last=now
